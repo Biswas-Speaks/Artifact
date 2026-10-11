@@ -443,27 +443,35 @@ router.get('/artifacts', requireDB, requireAuth, wrap(async (req, res) => {
     [req.uid]
   );
 
-  // Attach quota usage
+  // Attach quota usage — use per-user override if set, else global default
   const publishedCount = rows.filter(r => r.status === 'published').length;
+  const { rows: uq } = await q(
+    'SELECT max_published, max_artifacts FROM users WHERE id = $1', [req.uid]
+  );
+  const maxPublished = uq[0]?.max_published ?? C.MAX_PUBLISHED_PER_USER;
+  const maxTotal     = uq[0]?.max_artifacts ?? C.MAX_ARTIFACTS_PER_USER;
   res.json({
     items: rows,
     quota: {
       published:    publishedCount,
-      maxPublished: C.MAX_PUBLISHED_PER_USER,
+      maxPublished,
       total:        rows.length,
-      maxTotal:     C.MAX_ARTIFACTS_PER_USER,
+      maxTotal,
     },
   });
 }));
 
 router.post('/artifacts', requireDB, requireAuth, wrap(async (req, res) => {
-  // Quota: total artifacts
-  const { rows: cnt } = await q(
-    'SELECT COUNT(*) AS n FROM artifacts WHERE user_id = $1',
-    [req.uid]
+  // Quota: total artifacts — use per-user override if set
+  const { rows: uq } = await q(
+    'SELECT max_artifacts FROM users WHERE id = $1', [req.uid]
   );
-  if (Number(cnt[0].n) >= C.MAX_ARTIFACTS_PER_USER) {
-    return badRequest(res, `Artifact limit reached (max ${C.MAX_ARTIFACTS_PER_USER})`);
+  const maxArtifacts = uq[0]?.max_artifacts ?? C.MAX_ARTIFACTS_PER_USER;
+  const { rows: cnt } = await q(
+    'SELECT COUNT(*) AS n FROM artifacts WHERE user_id = $1', [req.uid]
+  );
+  if (Number(cnt[0].n) >= maxArtifacts) {
+    return badRequest(res, `Artifact limit reached (max ${maxArtifacts})`);
   }
 
   const { name = 'Untitled', type = 'web' } = req.body || {};
@@ -541,14 +549,18 @@ router.post('/artifacts/:id/publish', requireDB, requireAuth, requireVerified, p
   );
   if (!cur[0]) return badRequest(res, 'Artifact not found', 404);
 
-  // Quota: published
+  // Quota: published — use per-user override if set
   if (cur[0].status !== 'published') {
+    const { rows: uq } = await q(
+      'SELECT max_published FROM users WHERE id = $1', [req.uid]
+    );
+    const maxPublished = uq[0]?.max_published ?? C.MAX_PUBLISHED_PER_USER;
     const { rows: pubCnt } = await q(
       `SELECT COUNT(*) AS n FROM artifacts WHERE user_id = $1 AND status = 'published'`,
       [req.uid]
     );
-    if (Number(pubCnt[0].n) >= C.MAX_PUBLISHED_PER_USER) {
-      return badRequest(res, `Published artifact limit reached (max ${C.MAX_PUBLISHED_PER_USER})`);
+    if (Number(pubCnt[0].n) >= maxPublished) {
+      return badRequest(res, `Published artifact limit reached (max ${maxPublished})`);
     }
   }
 
@@ -1025,7 +1037,8 @@ router.put('/settings/password', requireDB, requireAuth, wrap(async (req, res) =
 router.get('/admin/users', requireDB, requireAuth, requireAdmin, wrap(async (req, res) => {
   const { rows } = await q(
     `SELECT id, username, email, full_name, role, active, trusted, banned,
-            email_verified, is_admin, created_at
+            email_verified, is_admin, created_at,
+            max_published, max_artifacts, max_storage_mb, max_images
      FROM   users ORDER BY created_at ASC`
   );
   res.json({ users: rows });
@@ -1114,6 +1127,53 @@ router.delete('/admin/users/:id', requireDB, requireAuth, requireUUID, requireAd
   if (req.params.id === req.uid) return badRequest(res, 'You cannot delete your own account');
   await q('DELETE FROM users WHERE id = $1', [req.params.id]);
   res.json({ ok: true });
+}));
+
+/** Set per-user quota overrides. Pass null to revert to global default. */
+router.patch('/admin/users/:id/limits', requireDB, requireAuth, requireUUID, requireAdmin, wrap(async (req, res) => {
+  const { max_published, max_artifacts, max_storage_mb, max_images } = req.body || {};
+
+  const toInt = (v) => (v === null || v === '' || v === undefined) ? null : Math.max(0, parseInt(v, 10) || 0);
+
+  const { rows } = await q(
+    `UPDATE users
+     SET max_published  = $1,
+         max_artifacts  = $2,
+         max_storage_mb = $3,
+         max_images     = $4
+     WHERE id = $5
+     RETURNING id, max_published, max_artifacts, max_storage_mb, max_images`,
+    [toInt(max_published), toInt(max_artifacts), toInt(max_storage_mb), toInt(max_images), req.params.id]
+  );
+  if (!rows[0]) return badRequest(res, 'User not found', 404);
+  res.json({ ok: true, ...rows[0] });
+}));
+
+/** Promote or demote a user's role. */
+router.patch('/admin/users/:id/role', requireDB, requireAuth, requireUUID, requireAdmin, wrap(async (req, res) => {
+  if (req.params.id === req.uid) return badRequest(res, 'You cannot change your own role');
+  const { role } = req.body || {};
+  if (!['user', 'admin'].includes(role)) return badRequest(res, 'Role must be "user" or "admin"');
+
+  const isAdmin = role === 'admin';
+  const { rows } = await q(
+    `UPDATE users SET role = $1, is_admin = $2 WHERE id = $3
+     RETURNING id, role, is_admin`,
+    [role, isAdmin, req.params.id]
+  );
+  if (!rows[0]) return badRequest(res, 'User not found', 404);
+  res.json({ ok: true, ...rows[0] });
+}));
+
+/** Trust or untrust a user (approve = skip manual review on future publishes). */
+router.patch('/admin/users/:id/trust', requireDB, requireAuth, requireUUID, requireAdmin, wrap(async (req, res) => {
+  const { trusted = true } = req.body || {};
+  const { rows } = await q(
+    `UPDATE users SET trusted = $1 WHERE id = $2 RETURNING id, trusted`,
+    [!!trusted, req.params.id]
+  );
+  if (!rows[0]) return badRequest(res, 'User not found', 404);
+  res.json({ ok: true, trusted: rows[0].trusted });
 }));
 
 // ── Artifacts (admin) ─────────────────────────────────────────────────────

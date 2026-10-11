@@ -98,6 +98,11 @@ async function init() {
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS trusted              BOOLEAN NOT NULL DEFAULT FALSE`,
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS banned               BOOLEAN NOT NULL DEFAULT FALSE`,
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin             BOOLEAN NOT NULL DEFAULT FALSE`,
+    // Per-user quota overrides (NULL = use global default from config)
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS max_published    INTEGER`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS max_artifacts    INTEGER`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS max_storage_mb   INTEGER`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS max_images       INTEGER`,
   ];
   for (const sql of userAlterations) await q(sql);
 
