@@ -46,6 +46,38 @@ async function apiFetch<T>(path: string, opts?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+/* ── Skeleton helpers ─────────────────────────────────────────────── */
+function SkeletonCard() {
+  return (
+    <div className="rounded-2xl border border-border bg-card p-4 shadow-sm animate-pulse">
+      <div className="aspect-[16/7] rounded-xl bg-secondary" />
+      <div className="mt-4 flex items-center justify-between gap-2">
+        <div className="h-5 w-32 rounded-md bg-secondary" />
+        <div className="h-4 w-16 rounded-full bg-secondary" />
+      </div>
+      <div className="mt-1 h-3 w-24 rounded bg-secondary" />
+      <div className="mt-4 flex gap-2">
+        <div className="h-8 w-14 rounded-md bg-secondary" />
+        <div className="h-8 w-20 rounded-md bg-secondary" />
+        <div className="ml-auto h-8 w-8 rounded-md bg-secondary" />
+      </div>
+    </div>
+  );
+}
+
+function SkeletonAssetCard() {
+  return (
+    <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm animate-pulse">
+      <div className="aspect-[16/10] bg-secondary" />
+      <div className="p-4 space-y-2">
+        <div className="h-4 w-3/4 rounded bg-secondary" />
+        <div className="h-3 w-1/4 rounded bg-secondary" />
+        <div className="mt-3 h-8 w-full rounded-md bg-secondary" />
+      </div>
+    </div>
+  );
+}
+
 /* ── Copy helper with fallback ────────────────────────────────────────── */
 async function copyText(text: string): Promise<boolean> {
   if (navigator.clipboard) {
@@ -100,6 +132,7 @@ export function Workspace({ view }: { view: WorkspaceView }) {
   const [quota, setQuota] = useState<QuotaInfo | null>(null);
   const [newDraft, setNewDraft] = useState(false);
   const [title, setTitle] = useState('');
+  const [dataLoading, setDataLoading] = useState(true);
 
   // Publish dialog state
   const [publishTarget, setPublishTarget] = useState<ArtifactItem | null>(null);
@@ -148,14 +181,22 @@ export function Workspace({ view }: { view: WorkspaceView }) {
   // Load data
   useEffect(() => {
     if (!user) return;
+    setDataLoading(true);
     if (view === 'files') {
-      apiFetch<{ items: FileItem[] }>('/api/files').then(d => setFiles(d.items)).catch(() => setNotice('Failed to load files'));
+      apiFetch<{ items: FileItem[] }>('/api/files')
+        .then(d => setFiles(d.items))
+        .catch(() => setNotice('Failed to load files'))
+        .finally(() => setDataLoading(false));
     } else if (view === 'images') {
-      apiFetch<{ items: ImageItem[] }>('/api/images').then(d => setImages(d.items)).catch(() => setNotice('Failed to load images'));
+      apiFetch<{ items: ImageItem[] }>('/api/images')
+        .then(d => setImages(d.items))
+        .catch(() => setNotice('Failed to load images'))
+        .finally(() => setDataLoading(false));
     } else {
       apiFetch<{ items: ArtifactItem[]; quota: QuotaInfo }>('/api/artifacts')
         .then(d => { setArtifacts(d.items); setQuota(d.quota); })
-        .catch(() => setNotice('Failed to load artifacts'));
+        .catch(() => setNotice('Failed to load artifacts'))
+        .finally(() => setDataLoading(false));
     }
   }, [view, user]);
 
@@ -467,7 +508,9 @@ export function Workspace({ view }: { view: WorkspaceView }) {
           )}
 
           <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-            {(view === 'images' ? visibleImages : visibleFiles).map(item => {
+            {dataLoading
+              ? Array.from({ length: 3 }).map((_, i) => <SkeletonAssetCard key={i} />)
+              : (view === 'images' ? visibleImages : visibleFiles).map(item => {
               const isImg = view === 'images';
               const url  = isImg ? (item as ImageItem).url : (item as FileItem).link;
               const name = isImg ? (item as ImageItem).name : (item as FileItem).name;
@@ -503,22 +546,22 @@ export function Workspace({ view }: { view: WorkspaceView }) {
               );
             })}
           </div>
-          {(view === 'images' ? visibleImages : visibleFiles).length === 0 &&
+          {!dataLoading && (view === 'images' ? visibleImages : visibleFiles).length === 0 &&
             <p className="py-12 text-center text-muted-foreground">Nothing uploaded yet.</p>}
         </div>
       ) : (
         /* ── Artifact grid ──────────────────────────────────────────── */
         <>
           <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-            {visibleArtifacts.map(item => (
+            {dataLoading
+              ? Array.from({ length: 3 }).map((_, i) => <SkeletonCard key={i} />)
+              : visibleArtifacts.map(item => (
               <article key={item.id} className="rounded-2xl border border-border bg-card p-4 shadow-sm transition hover:-translate-y-1 hover:shadow-md">
                 {/* Card thumbnail */}
                 <div className="relative flex aspect-[16/7] items-center justify-center overflow-hidden rounded-xl font-display text-4xl font-bold text-white"
                   style={{ background: 'linear-gradient(135deg, oklch(0.55 0.22 278), oklch(0.72 0.16 300))' }}>
                   {item.name.charAt(0).toUpperCase()}
                   {item.locked && <Lock size={14} className="absolute right-3 top-3 text-white/80" />}
-
-                  {/* Status overlay badges */}
                   {item.status === 'suspended' && (
                     <div className="absolute inset-0 flex items-center justify-center bg-black/60">
                       <span className="rounded-full bg-destructive px-3 py-1 text-sm font-semibold text-white">Suspended</span>
@@ -532,12 +575,9 @@ export function Workspace({ view }: { view: WorkspaceView }) {
                     </div>
                   )}
                 </div>
-
-                {/* Title + status */}
                 <div className="mt-4 flex items-center justify-between gap-2">
                   <h2 className="truncate font-display text-lg font-semibold">{item.name}</h2>
                   <div className="flex shrink-0 items-center gap-1.5">
-                    {/* Unpublished changes badge */}
                     {item.has_changes && item.status === 'published' && (
                       <span className="flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
                         <AlertCircle size={9} /> Unpublished changes
@@ -550,8 +590,6 @@ export function Workspace({ view }: { view: WorkspaceView }) {
                     }`}>{item.status}</span>
                   </div>
                 </div>
-
-                {/* Subdomain */}
                 {item.subdomain && item.status === 'published' ? (
                   <a href={`https://${item.subdomain}.biswa.io`} target="_blank" rel="noreferrer"
                     className="mt-1 flex items-center gap-1 font-mono text-xs text-accent hover:underline">
@@ -564,8 +602,6 @@ export function Workspace({ view }: { view: WorkspaceView }) {
                 ) : (
                   <p className="mt-1 font-mono text-xs text-muted-foreground">not published</p>
                 )}
-
-                {/* Actions */}
                 <div className="mt-4 flex flex-wrap gap-2">
                   <Button variant="outline" size="sm"
                     onClick={() => void navigate({ to: '/editor/$slug', params: { slug: item.id } })}>
@@ -573,7 +609,6 @@ export function Workspace({ view }: { view: WorkspaceView }) {
                   </Button>
                   {item.status === 'published' ? (
                     <>
-                      {/* Publish update (only shown when there are changes) */}
                       {item.has_changes && (
                         <Button size="sm" onClick={() => openPublish(item)}
                           className="bg-amber-500 text-black hover:bg-amber-400">
@@ -589,8 +624,7 @@ export function Workspace({ view }: { view: WorkspaceView }) {
                       <Clock size={13} /> Under review
                     </Button>
                   ) : (
-                    <Button size="sm" onClick={() => openPublish(item)}
-                      disabled={!user.email_verified}>
+                    <Button size="sm" onClick={() => openPublish(item)} disabled={!user.email_verified}>
                       <Globe size={14} /> Publish
                     </Button>
                   )}
@@ -604,7 +638,7 @@ export function Workspace({ view }: { view: WorkspaceView }) {
             ))}
           </div>
 
-          {visibleArtifacts.length === 0 && (
+          {!dataLoading && visibleArtifacts.length === 0 && (
             <div className="py-20 text-center">
               <Layers className="mx-auto mb-4 size-8 text-muted-foreground" />
               <h2 className="font-display text-xl">Nothing here yet.</h2>
