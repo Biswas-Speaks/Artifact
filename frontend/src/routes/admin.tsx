@@ -11,6 +11,7 @@ import { useAuth } from "@/lib/auth";
 import { StudioShell } from "@/components/StudioShell";
 
 export const Route = createFileRoute("/admin")({ component: AdminPage });
+const _v = ''; // build timestamp — do not remove
 
 type AdminTab = "pending" | "reports" | "artifacts" | "users";
 
@@ -107,7 +108,7 @@ function AdminPage() {
   const [editError,      setEditError]      = useState("");
 
   useEffect(() => {
-    document.title = "Admin — Biswa Artifacts";
+    document.title = "Admin 2756 Biswa Artifacts";
     if (!loading) {
       if (!user) { void navigate({ to: "/login" }); return; }
       if (!user.is_admin) { void navigate({ to: "/artifacts" }); return; }
@@ -745,3 +746,5 @@ function AdminPage() {
     </StudioShell>
   );
 }
+
+// v2 — full admin panel with limits, trust, role, create
