@@ -41,7 +41,7 @@ Copy `.env.example` to `.env` and fill in every value before starting.
 | `CLOUDINARY_API_KEY` | Cloudinary API key |
 | `CLOUDINARY_API_SECRET` | Cloudinary API secret |
 
-### New in this version
+### Optional / quota overrides
 
 | Variable | Default | Description |
 |---|---|---|
@@ -51,7 +51,7 @@ Copy `.env.example` to `.env` and fill in every value before starting.
 | `TURNSTILE_SECRET` | — | Cloudflare Turnstile secret key (server-side only) |
 | `IP_SALT` | falls back to `JWT_SECRET` | HMAC salt for hashing reporter IPs |
 | `MAX_PUBLISHED_PER_USER` | `3` | Published artifact quota per user |
-| `MAX_ARTIFACTS_PER_USER` | `20` | Total artifact quota per user |
+| `MAX_ARTIFACTS_PER_USER` | `100` | Total artifact quota per user |
 | `MAX_ARTIFACT_BYTES` | `512000` | Max size of one artifact (bytes) |
 | `MAX_STORAGE_PER_USER_MB` | `100` | R2 storage quota per user (MB) |
 | `MAX_IMAGES_PER_USER` | `50` | Cloudinary image quota per user |
@@ -62,12 +62,14 @@ Copy `.env.example` to `.env` and fill in every value before starting.
 | Feature | Details |
 |---|---|
 | **Auth** | Public signup with email verification; login, logout, password reset via Gmail |
-| **Artifact Studio** | HTML/CSS/JS editor, live preview, multipage |
+| **Artifact Studio** | HTML/CSS/JS editor with syntax highlighting (VS Code theme), live preview, multipage |
+| **Code Editor** | CodeMirror-powered — syntax colors for HTML/CSS/JS, bracket matching, autocomplete, scrollable |
 | **Draft / Live copy** | Autosave only touches the draft; "Publish update" pushes draft → live |
 | **Version history** | Last 5 live snapshots; restore any version into the draft |
 | **Publishing** | One-click subdomain publishing (`name.biswa.io`), optional password protection |
-| **File Storage** | Cloudflare R2 — drag-and-drop, presigned uploads, shareable links |
-| **Image CDN** | Cloudinary — upload, rename, copy optimised URL |
+| **File Storage** | Cloudflare R2 — drag-and-drop, presigned uploads with real-time progress bar, shareable links |
+| **Upload reliability** | Two-phase upload: DB record only confirmed after browser PUT succeeds — no dangling/broken links |
+| **Image CDN** | Cloudinary — upload with progress, rename, copy optimised URL |
 | **Abuse reports** | Unobtrusive "Report this page" link on every published artifact; Turnstile protection |
 | **Admin panel** | Pending approvals, Reports, All Artifacts, Users tabs |
 | **Quotas** | All configurable via `.env`; shown as a usage meter in Studio |
@@ -141,17 +143,14 @@ The app runs on port 3000. Put Caddy in front for TLS and wildcard subdomain rou
 
 ## Upgrading an existing deployment
 
-If you are updating from a version before the draft/live copy feature:
-
 ```bash
 # 1. Pull the latest code
 git pull
 
 # 2. Copy any new variables from .env.example into your live .env
-#    (ADMIN_EMAIL, APPROVAL_MODE, TURNSTILE_*, IP_SALT, quotas)
 nano .env
 
-# 3. Rebuild the frontend (if you changed any frontend files)
+# 3. Rebuild the frontend
 cd frontend && npm install && npm run build && cd ..
 
 # 4. Restart the server — db.js runs idempotent migrations automatically
@@ -161,6 +160,7 @@ sudo systemctl restart biswa-artifacts
 The migrations in `server/db.js init()` are fully idempotent (`ADD COLUMN IF NOT EXISTS`, `CREATE TABLE IF NOT EXISTS`). They will:
 - Add `email_verified`, `trusted`, `banned`, `is_admin` columns to `users`
 - Add `review_status`, `live_pages`, `live_css`, `live_js`, `draft_hash`, `live_hash`, `published_at` columns to `artifacts`
+- Add `confirmed` column to `files` (two-phase upload reliability)
 - Create `email_tokens`, `artifact_versions`, `reports` tables
 - Backfill `live_pages/css/js` from current `pages/css/js` for all already-published artifacts
 - Set `review_status = 'approved'` for all existing published artifacts

@@ -213,9 +213,12 @@ async function init() {
       name        TEXT        NOT NULL,
       size        BIGINT      DEFAULT 0,
       mime        TEXT,
+      confirmed   BOOLEAN     NOT NULL DEFAULT TRUE,
       created_at  TIMESTAMPTZ DEFAULT now()
     )
   `);
+  // Idempotent: add confirmed column for existing deployments
+  await q(`ALTER TABLE files ADD COLUMN IF NOT EXISTS confirmed BOOLEAN NOT NULL DEFAULT TRUE`);
 
   // ── Images (Cloudinary) ────────────────────────────────────────────────
   await q(`

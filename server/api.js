@@ -750,10 +750,17 @@ const s3 = new S3Client({
 const sanitiseFileName = (name) =>
   String(name || '').replace(/[^\w.\- ]+/g, '_').replace(/\s+/g, '-').slice(0, 120);
 
-const filePublicUrl = (key) =>
-  C.E.R2_PUBLIC_URL
-    ? `${C.E.R2_PUBLIC_URL.replace(/\/$/, '')}/${key.split('/').map(encodeURIComponent).join('/')}`
-    : getSignedUrl(s3, new GetObjectCommand({ Bucket: C.E.R2_BUCKET, Key: key }), { expiresIn: 7 * 86_400 });
+const filePublicUrl = async (key) => {
+  if (C.E.R2_PUBLIC_URL) {
+    return `${C.E.R2_PUBLIC_URL.replace(/\/$/, '')}/${key.split('/').map(encodeURIComponent).join('/')}`;
+  }
+  try {
+    return await getSignedUrl(s3, new GetObjectCommand({ Bucket: C.E.R2_BUCKET, Key: key }), { expiresIn: 7 * 86_400 });
+  } catch (err) {
+    console.error('[r2] signed url error for key:', key, err.message);
+    return null;
+  }
+};
 
 router.post('/files/presign', requireDB, requireAuth, wrap(async (req, res) => {
   const name = sanitiseFileName(req.body.name);
@@ -765,7 +772,7 @@ router.post('/files/presign', requireDB, requireAuth, wrap(async (req, res) => {
 
   // Quota: total R2 storage per user
   const { rows: sizeRows } = await q(
-    'SELECT COALESCE(SUM(size), 0) AS total FROM files WHERE user_id = $1',
+    'SELECT COALESCE(SUM(size), 0) AS total FROM files WHERE user_id = $1 AND confirmed = TRUE',
     [req.uid]
   );
   const usedMb = Number(sizeRows[0].total) / (1024 * 1024);
@@ -775,10 +782,17 @@ router.post('/files/presign', requireDB, requireAuth, wrap(async (req, res) => {
 
   const key = `${req.uid}/${crypto.randomBytes(4).toString('hex')}/${name}`;
 
+  // Insert as unconfirmed — will be confirmed after successful browser upload
   const { rows } = await q(
-    'INSERT INTO files (user_id, key, name, size, mime) VALUES ($1, $2, $3, $4, $5) RETURNING id',
+    'INSERT INTO files (user_id, key, name, size, mime, confirmed) VALUES ($1, $2, $3, $4, $5, FALSE) RETURNING id',
     [req.uid, key, name, size, mime]
   );
+
+  // Clean up old unconfirmed records for this user (older than 1 hour)
+  await q(
+    `DELETE FROM files WHERE user_id = $1 AND confirmed = FALSE AND created_at < now() - INTERVAL '1 hour'`,
+    [req.uid]
+  ).catch(() => {});
 
   const uploadUrl = await getSignedUrl(
     s3,
@@ -789,21 +803,35 @@ router.post('/files/presign', requireDB, requireAuth, wrap(async (req, res) => {
   res.json({ id: rows[0].id, url: uploadUrl, type: mime });
 }));
 
+// Confirm upload succeeded — called by frontend after PUT to R2
+router.post('/files/:id/confirm', requireDB, requireAuth, requireUUID, wrap(async (req, res) => {
+  const { rows } = await q(
+    'UPDATE files SET confirmed = TRUE WHERE id = $1 AND user_id = $2 RETURNING id',
+    [req.params.id, req.uid]
+  );
+  if (!rows[0]) return badRequest(res, 'File not found', 404);
+  res.json({ ok: true });
+}));
+
 router.get('/files', requireDB, requireAuth, wrap(async (req, res) => {
   const { rows } = await q(
-    'SELECT id, key, name, size, created_at FROM files WHERE user_id = $1 ORDER BY created_at DESC',
+    'SELECT id, key, name, size, created_at FROM files WHERE user_id = $1 AND confirmed = TRUE ORDER BY created_at DESC',
     [req.uid]
   );
 
-  const items = await Promise.all(
-    rows.map(async (f) => ({
-      id:         f.id,
-      name:       f.name,
-      size:       Number(f.size),
-      created_at: f.created_at,
-      link:       await filePublicUrl(f.key),
-    }))
-  );
+  const items = (await Promise.all(
+    rows.map(async (f) => {
+      const link = await filePublicUrl(f.key);
+      if (!link) return null; // skip files whose R2 key is missing
+      return {
+        id:         f.id,
+        name:       f.name,
+        size:       Number(f.size),
+        created_at: f.created_at,
+        link,
+      };
+    })
+  )).filter(Boolean);
 
   res.json({ items });
 }));

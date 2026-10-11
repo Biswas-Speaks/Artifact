@@ -7,6 +7,11 @@ import {
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useAuth } from "@/lib/auth";
+import CodeMirror from "@uiw/react-codemirror";
+import { vscodeDark } from "@uiw/codemirror-theme-vscode";
+import { html } from "@codemirror/lang-html";
+import { css } from "@codemirror/lang-css";
+import { javascript } from "@codemirror/lang-javascript";
 
 export const Route = createFileRoute("/editor/$slug")({
   component: Editor,
@@ -275,12 +280,11 @@ function Editor() {
   const a = artifact!;
   const currentPage = a.pages[pageIdx];
   const currentValue = tab === "css" ? a.css : tab === "js" ? a.js : (currentPage?.h ?? "");
-  const lines = currentValue.split("\n");
   const isPublished = a.status === "published";
   const isPending   = a.review_status === "pending";
 
   return (
-    <div className="flex min-h-svh flex-col pt-24">
+    <div className="flex h-svh flex-col pt-24">
       {/* Header */}
       <header className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3">
         <Button asChild variant="outline" size="sm">
@@ -370,7 +374,7 @@ function Editor() {
         </div>
       </header>
 
-      <div className="grid flex-1 lg:grid-cols-[180px_1fr_1fr]">
+      <div className="grid flex-1 lg:grid-cols-[180px_1fr_1fr]" style={{ minHeight: 0 }}>
         {/* Sidebar */}
         <aside className="hidden border-r border-border p-4 text-sm lg:block">
           <p className="mb-2 font-mono text-[10px] text-muted-foreground">PAGES</p>
@@ -394,8 +398,8 @@ function Editor() {
         </aside>
 
         {/* Code editor */}
-        <section className="flex min-h-[420px] flex-col border-r border-border">
-          <div className="flex border-b border-border">
+        <section className="flex flex-col border-r border-border" style={{ minHeight: 0 }}>
+          <div className="flex border-b border-border shrink-0">
             {(["html", "css", "js"] as Tab[]).map(t => (
               <button key={t} onClick={() => setTab(t)}
                 className={`px-5 py-3 font-mono text-sm uppercase ${
@@ -405,17 +409,28 @@ function Editor() {
               </button>
             ))}
           </div>
-          <div className="flex flex-1 overflow-auto bg-secondary/30 font-mono text-[13px] leading-6">
-            <div aria-hidden className="select-none px-3 py-3 text-right text-muted-foreground/50">
-              {lines.map((_, i) => <div key={i}>{i + 1}</div>)}
-            </div>
-            <textarea
-              aria-label={`${tab} editor`}
-              spellCheck={false}
+          <div className="flex-1 overflow-hidden" style={{ minHeight: "420px" }}>
+            <CodeMirror
+              key={tab + pageIdx}
               value={currentValue}
-              onChange={e => updateContent(e.target.value)}
-              className="min-h-full flex-1 resize-none whitespace-pre bg-transparent py-3 pr-3 outline-none"
-              rows={lines.length + 4}
+              height="100%"
+              theme={vscodeDark}
+              extensions={[
+                tab === "html" ? html() : tab === "css" ? css() : javascript(),
+              ]}
+              onChange={updateContent}
+              style={{ height: "100%", fontSize: "13px" }}
+              basicSetup={{
+                lineNumbers: true,
+                foldGutter: false,
+                dropCursor: false,
+                allowMultipleSelections: false,
+                indentOnInput: true,
+                bracketMatching: true,
+                closeBrackets: true,
+                autocompletion: true,
+                highlightActiveLine: true,
+              }}
             />
           </div>
         </section>

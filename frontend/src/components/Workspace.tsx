@@ -118,6 +118,9 @@ export function Workspace({ view }: { view: WorkspaceView }) {
   const [images, setImages] = useState<ImageItem[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
 
+  // Upload progress state
+  const [uploadingFiles, setUploadingFiles] = useState<Map<string, number>>(new Map());
+
   const assetView = view === 'files' || view === 'images';
   const heading = STUDIO_TABS.find(t => t.to === `/${view}`)?.heading ?? 'My artifacts';
 
@@ -244,14 +247,46 @@ export function Workspace({ view }: { view: WorkspaceView }) {
 
   const uploadFile = async (file: File) => {
     if (file.size > 200 * 1024 * 1024) { setNotice(`${file.name} exceeds 200 MB`); return; }
-    const presign = await apiFetch<{ id?: string; url?: string; error?: string }>('/api/files/presign', {
-      method: 'POST', body: JSON.stringify({ name: file.name, size: file.size, type: file.type }),
-    });
-    if (!presign.url) { setNotice(presign.error ?? 'Could not get upload URL'); return; }
-    await fetch(presign.url, { method: 'PUT', body: file, headers: { 'Content-Type': file.type } });
-    const data = await apiFetch<{ items: FileItem[] }>('/api/files');
-    setFiles(data.items);
-    setNotice(`${file.name} uploaded.`);
+    const uploadKey = `${file.name}-${Date.now()}`;
+    setUploadingFiles(prev => new Map(prev).set(uploadKey, 0));
+
+    try {
+      const presign = await apiFetch<{ id?: string; url?: string; error?: string }>('/api/files/presign', {
+        method: 'POST', body: JSON.stringify({ name: file.name, size: file.size, type: file.type }),
+      });
+      if (!presign.url) {
+        setNotice(presign.error ?? 'Could not get upload URL');
+        setUploadingFiles(prev => { const m = new Map(prev); m.delete(uploadKey); return m; });
+        return;
+      }
+
+      // Use XHR for progress tracking
+      await new Promise<void>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.upload.onprogress = (e) => {
+          if (e.lengthComputable) {
+            const pct = Math.round((e.loaded / e.total) * 100);
+            setUploadingFiles(prev => new Map(prev).set(uploadKey, pct));
+          }
+        };
+        xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`Upload failed: ${xhr.status}`)));
+        xhr.onerror = () => reject(new Error('Network error'));
+        xhr.open('PUT', presign.url!);
+        xhr.setRequestHeader('Content-Type', file.type);
+        xhr.send(file);
+      });
+
+      // Confirm upload succeeded so server marks it visible
+      await apiFetch(`/api/files/${presign.id}/confirm`, { method: 'POST' });
+
+      const data = await apiFetch<{ items: FileItem[] }>('/api/files');
+      setFiles(data.items);
+      setNotice(`${file.name} uploaded.`);
+    } catch (err) {
+      setNotice(`Upload failed: ${err instanceof Error ? err.message : 'Unknown error'}`);
+    } finally {
+      setUploadingFiles(prev => { const m = new Map(prev); m.delete(uploadKey); return m; });
+    }
   };
 
   const deleteFile = async (id: string) => {
@@ -265,13 +300,39 @@ export function Workspace({ view }: { view: WorkspaceView }) {
   const uploadImage = async (file: File) => {
     if (!file.type.startsWith('image/')) { setNotice('Choose an image file.'); return; }
     if (file.size > 10 * 1024 * 1024) { setNotice(`${file.name} exceeds 10 MB`); return; }
-    const form = new FormData();
-    form.append('file', file);
-    const res = await fetch('/api/images', { method: 'POST', credentials: 'include', body: form });
-    const json = await res.json() as ImageItem & { error?: string };
-    if (!res.ok) { setNotice(json.error ?? 'Upload failed'); return; }
-    setImages(prev => [json, ...prev]);
-    setNotice(`${json.name} uploaded.`);
+    const uploadKey = `${file.name}-${Date.now()}`;
+    setUploadingFiles(prev => new Map(prev).set(uploadKey, 0));
+
+    try {
+      const form = new FormData();
+      form.append('file', file);
+
+      const json = await new Promise<ImageItem & { error?: string }>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.upload.onprogress = (e) => {
+          if (e.lengthComputable) {
+            const pct = Math.round((e.loaded / e.total) * 100);
+            setUploadingFiles(prev => new Map(prev).set(uploadKey, pct));
+          }
+        };
+        xhr.onload = () => {
+          try { resolve(JSON.parse(xhr.responseText)); }
+          catch { reject(new Error('Invalid response')); }
+        };
+        xhr.onerror = () => reject(new Error('Network error'));
+        xhr.open('POST', '/api/images');
+        xhr.withCredentials = true;
+        xhr.send(form);
+      });
+
+      if (json.error) { setNotice(json.error); return; }
+      setImages(prev => [json, ...prev]);
+      setNotice(`${json.name} uploaded.`);
+    } catch (err) {
+      setNotice(`Upload failed: ${err instanceof Error ? err.message : 'Unknown error'}`);
+    } finally {
+      setUploadingFiles(prev => { const m = new Map(prev); m.delete(uploadKey); return m; });
+    }
   };
 
   const deleteImage = async (id: string) => {
@@ -381,6 +442,29 @@ export function Workspace({ view }: { view: WorkspaceView }) {
             <Upload className="size-6 text-accent" />
             Drop {view} here or click to upload {view === 'images' ? '· up to 10 MB' : '· up to 200 MB'}
           </button>
+
+          {/* Upload progress indicators */}
+          {uploadingFiles.size > 0 && (
+            <div className="mb-5 space-y-2">
+              {Array.from(uploadingFiles.entries()).map(([key, pct]) => {
+                const name = key.replace(/-\d+$/, '');
+                return (
+                  <div key={key} className="rounded-lg border border-border bg-card px-4 py-3">
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="text-xs font-medium truncate max-w-[80%]">{name}</span>
+                      <span className="text-xs text-muted-foreground shrink-0">{pct}%</span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
+                      <div
+                        className="h-full rounded-full bg-accent transition-all duration-200"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
 
           <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
             {(view === 'images' ? visibleImages : visibleFiles).map(item => {
