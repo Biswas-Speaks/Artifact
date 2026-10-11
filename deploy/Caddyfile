@@ -1,14 +1,17 @@
-# Cloudflare proxies traffic to this VM; the Origin Certificate secures Cloudflare -> VM.
+# Let's Encrypt wildcard cert via Cloudflare DNS-01 challenge.
+# Requires Caddy built with the cloudflare DNS module:
+#   xcaddy build --with github.com/caddy-dns/cloudflare
+#
+# Replace CF_API_TOKEN with a Cloudflare API token that has
+# "Edit zone DNS" permission for biswa.io.
 {
-	auto_https off
+	email biswas@biswa.io
 }
 
-http://biswa.io, http://*.biswa.io {
-	redir https://{host}{uri} permanent
-}
-
-https://biswa.io, https://www.biswa.io, https://*.biswa.io {
-	tls /etc/ssl/cloudflare/origin.pem /etc/ssl/cloudflare/origin.key
+biswa.io, www.biswa.io, *.biswa.io {
+	tls {
+		dns cloudflare {env.CF_API_TOKEN}
+	}
 	encode gzip
 	request_body {
 		max_size 12MB
