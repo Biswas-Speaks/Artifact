@@ -292,6 +292,13 @@ router.post('/auth/login', requireDB, authLimiter, wrap(async (req, res) => {
     user.role = 'admin'; user.is_admin = true; user.trusted = true; user.email_verified = true;
   }
 
+  // Keep role and is_admin in sync (fixes any existing drift)
+  if ((user.role === 'admin') !== user.is_admin) {
+    const synced = user.role === 'admin';
+    await q(`UPDATE users SET is_admin = $1 WHERE id = $2`, [synced, user.id]);
+    user.is_admin = synced;
+  }
+
   setSessionCookie(res, user.id);
   res.json({
     user: {
