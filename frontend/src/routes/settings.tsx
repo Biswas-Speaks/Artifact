@@ -1,6 +1,8 @@
+import { ApiTokens } from '@/components/ApiTokens';
+import { UsernameSettings } from '@/components/UsernameSettings';
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { Check, KeyRound, Loader2, User } from "lucide-react";
+import { Check, KeyRound, Loader2, User, CreditCard, Crown, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth";
 import { StudioShell } from "@/components/StudioShell";
@@ -18,6 +20,37 @@ async function apiFetch<T>(path: string, opts?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+interface SubInfo {
+  planId: string;
+  active: boolean;
+  expiresAt: string | null;
+  watermarkExempt: boolean;
+  usage: { diagrams: number; artifacts: number; published: number; images: number; imageBytes: number; fileBytes: number };
+  limits: { diagrams: number; artifacts: number; published: number; images: number; imageMB: number; fileMB: number };
+}
+
+function fmtMB(bytes: number): string {
+  const mb = bytes / (1024 * 1024);
+  return mb < 1 ? '0 MB' : mb < 10 ? `${mb.toFixed(1)} MB` : `${Math.round(mb)} MB`;
+}
+
+function UsageBar({ label, used, max, unit }: { label: string; used: number; max: number; unit?: 'bytes' | 'count' }) {
+  const pct = max > 0 ? Math.min(100, Math.round((used / max) * 100)) : 0;
+  const displayUsed = unit === 'bytes' ? fmtMB(used) : used;
+  const displayMax = unit === 'bytes' ? fmtMB(max) : max;
+  return (
+    <div>
+      <div className="mb-1 flex justify-between text-xs text-muted-foreground">
+        <span>{label}</span>
+        <span>{displayUsed} / {displayMax}</span>
+      </div>
+      <div className="h-2 overflow-hidden rounded-full bg-secondary">
+        <div className={`h-full rounded-full ${pct >= 80 ? 'bg-amber-500' : 'bg-accent'}`} style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
+
 function SettingsPage() {
   const { user, loading, refresh } = useAuth();
   const navigate = useNavigate();
@@ -26,6 +59,18 @@ function SettingsPage() {
     if (!loading && !user) void navigate({ to: "/login" });
     document.title = "Settings — Biswa Artifacts";
   }, [user, loading, navigate]);
+
+  /* ── Subscription tracking ──────────────────────────────────────────── */
+  const [sub, setSub] = useState<SubInfo | null>(null);
+  const [subLoading, setSubLoading] = useState(true);
+
+  useEffect(() => {
+    if (!user) return;
+    apiFetch<SubInfo>("/api/subscriptions/current")
+      .then(setSub)
+      .catch(() => {})
+      .finally(() => setSubLoading(false));
+  }, [user]);
 
   /* ── Profile form ──────────────────────────────────────────────────── */
   const [fullName, setFullName]   = useState("");
@@ -74,12 +119,68 @@ function SettingsPage() {
 
   if (loading || !user) return null;
 
+  const planName = sub?.planId ? sub.planId.replace(/_/g, " ") : "free";
+  const planNameCap = planName.charAt(0).toUpperCase() + planName.slice(1);
+
   return (
     <StudioShell view="settings">
       <h1 className="font-display text-3xl font-semibold sm:text-4xl">Settings</h1>
-      <p className="mt-2 text-sm text-muted-foreground">Manage your profile and account security.</p>
+      <p className="mt-2 text-sm text-muted-foreground">Manage your profile, subscription, and account security.</p>
 
       <div className="mt-10 grid gap-8 lg:grid-cols-2">
+        {/* ── Subscription ─────────────────────────────────────────────── */}
+        <section className="rounded-2xl border border-border bg-card p-6 lg:col-span-2">
+          <div className="mb-5 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <CreditCard size={18} className="text-accent" />
+              <h2 className="font-display text-xl font-semibold">Subscription</h2>
+            </div>
+            <Button size="sm" onClick={() => void navigate({ to: "/pricing" })}>
+              {sub?.active ? "Change plan" : "View plans"}
+            </Button>
+          </div>
+
+          {subLoading ? (
+            <div className="flex justify-center py-6"><Loader2 className="animate-spin text-muted-foreground" /></div>
+          ) : sub ? (
+            <>
+              <div className="mb-5 flex flex-wrap items-center gap-3">
+                <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-medium ${
+                  sub.active ? "bg-accent/15 text-accent" : "bg-secondary text-muted-foreground"
+                }`}>
+                  <Crown size={14} />
+                  {planNameCap}
+                </span>
+                {sub.active && sub.expiresAt && (
+                  <span className="text-sm text-muted-foreground">
+                    Renews: {new Date(sub.expiresAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
+                  </span>
+                )}
+                {!sub.active && (
+                  <span className="text-sm text-muted-foreground">Free tier — upgrade to remove watermarks and increase limits.</span>
+                )}
+                {sub.watermarkExempt && (
+                  <span className="text-sm text-green-500">Watermark exempt</span>
+                )}
+              </div>
+
+              {/* Usage meters */}
+              <div className="grid gap-3 sm:grid-cols-3">
+                <UsageBar label="Diagrams" used={sub.usage.diagrams} max={sub.limits.diagrams} unit="count" />
+                <UsageBar label="Artifacts" used={sub.usage.artifacts} max={sub.limits.artifacts} unit="count" />
+                <UsageBar label="Images" used={sub.usage.imageBytes} max={sub.limits.imageMB * 1024 * 1024} unit="bytes" />
+                <UsageBar label="File storage" used={sub.usage.fileBytes} max={sub.limits.fileMB * 1024 * 1024} unit="bytes" />
+                <UsageBar label="Published" used={sub.usage.published} max={sub.limits.published} unit="count" />
+                <UsageBar label="Images count" used={sub.usage.images} max={sub.limits.images} unit="count" />
+              </div>
+            </>
+          ) : (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <AlertCircle size={14} /> Could not load subscription info.
+            </div>
+          )}
+        </section>
+
         {/* ── Profile ──────────────────────────────────────────────── */}
         <section className="rounded-2xl border border-border bg-card p-6">
           <div className="mb-5 flex items-center gap-2">
@@ -95,7 +196,7 @@ function SettingsPage() {
                 disabled
                 className="mt-1.5 w-full rounded-lg border border-input bg-secondary px-3 py-2.5 text-sm text-muted-foreground"
               />
-              <p className="mt-1 text-xs text-muted-foreground">Username cannot be changed.</p>
+              <p className="mt-1 text-xs text-muted-foreground">Change your username in the Username section below.</p>
             </div>
             <div>
               <label className="text-sm font-medium">Full name</label>
@@ -209,6 +310,12 @@ function SettingsPage() {
             </Button>
           </form>
         </section>
+      </div>
+
+      {/* ── Username and API tokens ─────────────────────────────────────── */}
+      <div className="mt-8 grid gap-8">
+        <UsernameSettings />
+        <ApiTokens />
       </div>
     </StudioShell>
   );

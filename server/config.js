@@ -20,13 +20,31 @@ const RESERVED = Object.freeze([
 
 // ── Quota defaults ──────────────────────────────────────────────────────────
 const MAX_PUBLISHED_PER_USER   = Number(E.MAX_PUBLISHED_PER_USER)   || 3;
-const MAX_ARTIFACTS_PER_USER   = Number(E.MAX_ARTIFACTS_PER_USER)   || 20;
+const MAX_ARTIFACTS_PER_USER   = Number(E.MAX_ARTIFACTS_PER_USER)   || 1;
 const MAX_ARTIFACT_BYTES       = Number(E.MAX_ARTIFACT_BYTES)       || 512_000;
 const MAX_STORAGE_PER_USER_MB  = Number(E.MAX_STORAGE_PER_USER_MB)  || 100;
-const MAX_IMAGES_PER_USER      = Number(E.MAX_IMAGES_PER_USER)      || 50;
+const MAX_IMAGES_PER_USER      = Number(E.MAX_IMAGES_PER_USER)      || 10;
 const MAX_IMAGE_BYTES          = Number(E.MAX_IMAGE_BYTES)          || 10 * 1024 * 1024;
 
-module.exports = {
+// ── New: per-user storage quotas (separate for images and files) ────────────
+// MAX_IMAGE_STORAGE_MB: total Cloudinary image storage per user in MB
+const MAX_IMAGE_STORAGE_MB     = Number(E.MAX_IMAGE_STORAGE_MB)     || 10;
+// MAX_FILE_STORAGE_MB: total R2 file storage per user in MB
+const MAX_FILE_STORAGE_MB      = Number(E.MAX_FILE_STORAGE_MB)      || 20;
+
+// ── AI rate limit defaults ──────────────────────────────────────────────────
+// AI_RATE_WINDOW_MIN: rolling window in minutes for per-user AI rate limit
+const AI_RATE_WINDOW_MIN       = Number(E.AI_RATE_WINDOW_MIN)       || 10;
+// AI_RATE_LIMIT: max AI generation requests per user per window
+const AI_RATE_LIMIT            = Number(E.AI_RATE_LIMIT)            || 15;
+// AI_RATE_LIMIT_DAY: max AI generation requests per user per day
+const AI_RATE_LIMIT_DAY        = Number(E.AI_RATE_LIMIT_DAY)        || 150;
+
+const C = module.exports = {
+  /** Max notebooks per user and max UTF-8 bytes per notebook body. */
+  MAX_NOTEBOOKS_PER_USER: Number(E.MAX_NOTEBOOKS_PER_USER) || 100,
+  MAX_NOTEBOOK_BYTES: Number(E.MAX_NOTEBOOK_BYTES) || 1000000,
+
   /** Raw environment variables (use sparingly — prefer named exports below). */
   E,
 
@@ -92,14 +110,37 @@ module.exports = {
   /** Max total bytes for a single artifact (sum of all pages + css + js). */
   MAX_ARTIFACT_BYTES,
 
-  /** Max R2 storage per user in megabytes. */
+  /** Max R2 storage per user in megabytes (legacy — alias for MAX_FILE_STORAGE_MB). */
   MAX_STORAGE_PER_USER_MB,
 
-  /** Max images per user (Cloudinary). */
+  /** Max images per user (Cloudinary count limit). */
   MAX_IMAGES_PER_USER,
 
-  /** Max single image size in bytes. */
+  /** Max single image upload size in bytes. */
   MAX_IMAGE_BYTES,
+
+  /** Max total Cloudinary image storage per user in megabytes. */
+  MAX_IMAGE_STORAGE_MB,
+
+  /** Max total Cloudflare R2 file storage per user in megabytes. */
+  MAX_FILE_STORAGE_MB,
+
+  // ── AI settings ───────────────────────────────────────────────────────────
+
+  /**
+   * 32-byte (base64-encoded) master key for AES-256-GCM encryption of BYOK API keys.
+   * Must be set in production. Generate with: openssl rand -base64 32
+   */
+  KEY_ENCRYPTION_SECRET: E.KEY_ENCRYPTION_SECRET || '',
+
+  /** Rolling window in minutes for per-user AI generation rate limiting. */
+  AI_RATE_WINDOW_MIN,
+
+  /** Max AI generation requests per user per rolling window. */
+  AI_RATE_LIMIT,
+
+  /** Max AI generation requests per user per calendar day. */
+  AI_RATE_LIMIT_DAY,
 
   // ── IP hashing secret ─────────────────────────────────────────────────────
 
@@ -108,4 +149,82 @@ module.exports = {
    * Falls back to JWT_SECRET if not set (acceptable — still never stores raw IPs).
    */
   IP_SALT: E.IP_SALT || E.JWT_SECRET || 'changeme',
+
+  // ── Razorpay ───────────────────────────────────────────────────────────────
+
+  /** Razorpay API key ID (public, sent to checkout). */
+  RAZORPAY_KEY_ID: E.RAZORPAY_KEY_ID || '',
+
+  /** Razorpay API key secret (server-side only). */
+  RAZORPAY_KEY_SECRET: E.RAZORPAY_KEY_SECRET || '',
+
+  /** Razorpay webhook secret for payment signature verification. */
+  // WEBHOOK_SECRET is accepted for older .env files.
+  RAZORPAY_WEBHOOK_SECRET: E.RAZORPAY_WEBHOOK_SECRET || E.WEBHOOK_SECRET || '',
+
+  // ── Diagrams & Watermark ───────────────────────────────────────────────────
+
+  /** Default watermark text for free-tier diagrams. */
+  WATERMARK_TEXT: E.WATERMARK_TEXT || 'biswa.io',
+
+  /** If true, watermark ALL diagrams (including paid). */
+  WATERMARK_FORCE: E.WATERMARK_FORCE === 'true',
+
+  /** Max diagrams a free user can create. */
+  FREE_TIER_DIAGRAMS: Number(E.FREE_TIER_DIAGRAMS) || 1,
 };
+
+// ── Subscription plans (single source of truth) ─────────────────────────────
+// Prices in paise (₹1 = 100 paise). Period in days. Every plan declares every
+// quota explicitly; the free plan is built from the environment defaults above
+// so pricing, usage meters and enforcement can never disagree.
+const FREE_PLAN = {
+  id: 'free', name: 'Free', price: 0, period: 36500,
+  // Quotas (counts and storage)
+  artifacts: MAX_ARTIFACTS_PER_USER,
+  published: MAX_PUBLISHED_PER_USER, // capped at the artifact limit when resolved
+  diagrams:  C.FREE_TIER_DIAGRAMS,
+  images:    MAX_IMAGES_PER_USER,
+  imageMB:   MAX_IMAGE_STORAGE_MB,
+  fileMB:    MAX_FILE_STORAGE_MB,
+  // Plan rules (per-feature limits)
+  artifactKB:    Math.floor(MAX_ARTIFACT_BYTES / 1024),
+  collaborators: Number(E.FREE_COLLABORATORS) || 2,
+  notebooks:     C.MAX_NOTEBOOKS_PER_USER,
+  apiTokens:     Number(E.FREE_API_TOKENS) || 3,
+  aiPerDay:      Number(E.FREE_AI_PER_DAY) || 25,
+  passwordSharing: false,
+};
+
+// One row per paid plan. Edit this table to change what each plan allows.
+const PAID_PLANS = [
+  //  id              name           price  artifacts published diagrams images imageMB fileMB  artifactKB collab notebooks tokens aiPerDay
+  ['nano',          'Nano',           1900,    2,    2,   1,    100,   250,   250,   1024,   3,   200,  5,  100],
+  ['mini_creator',  'Mini Creator',   3900,    5,    5,   2,    250,   500,   500,   1536,   5,   300, 10,  150],
+  ['creator',       'Creator',        7900,   12,   12,   5,    500,  1024,  1024,   2048,  10,   500, 20,  250],
+  ['creator_plus',  'Creator Plus',  12900,   25,   25,  10,   1000,  3072,  3072,   3072,  15,  1000, 20,  400],
+  ['professional',  'Professional',  19900,   50,   50,  20,   2500,  5120, 10240,   5120,  25,  2000, 20,  600],
+  ['studio',        'Studio',        34900,  100,  100,  50,   5000, 10240, 25600,   8192,  50,  5000, 20, 1000],
+  ['business',      'Business',      69900,  250,  250, 100,  10000, 25600, 51200,  10240, 100, 10000, 20, 2000],
+].map(([id, name, price, artifacts, published, diagrams, images, imageMB, fileMB,
+        artifactKB, collaborators, notebooks, apiTokens, aiPerDay]) => ({
+  id, name, price, period: 30, artifacts, published, diagrams, images, imageMB, fileMB,
+  artifactKB, collaborators, notebooks, apiTokens, aiPerDay, passwordSharing: true,
+}));
+
+/** Numeric limits every plan defines; resolved per user by entitlements.js. */
+const QUOTA_KEYS = Object.freeze([
+  'artifacts', 'published', 'diagrams', 'images', 'imageMB', 'fileMB',
+  'artifactKB', 'collaborators', 'notebooks', 'apiTokens', 'aiPerDay',
+]);
+
+const PLANS = Object.freeze([FREE_PLAN, ...PAID_PLANS].map(plan => Object.freeze(plan)));
+
+C.QUOTA_KEYS = QUOTA_KEYS;
+C.PLANS = PLANS;
+C.PLAN_BY_ID = Object.fromEntries(PLANS.map(p => [p.id, p]));
+
+/**
+ * Look up a plan by id. Returns the free plan if not found.
+ */
+C.getPlan = (id) => C.PLAN_BY_ID[id] || C.PLAN_BY_ID.free;

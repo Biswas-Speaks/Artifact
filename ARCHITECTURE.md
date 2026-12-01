@@ -1,87 +1,102 @@
 # Architecture — Biswa Artifacts
 
+Updated 2026-12-01. Describes this checkout; deployment steps are in
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), open work in [task.md](task.md).
+
 ## Overview
 
-Biswa Artifacts is a single-process Node.js application.  
-A vanilla-JS SPA is served as static files; all data flows through a JSON REST API.
+One Node.js/Express process serves the API, published artifact sites, public
+notebook sites and a React 19 SPA (Vite, TypeScript, TanStack Router, Tailwind 4).
+PostgreSQL is the only stateful dependency. External services: Gmail (SMTP),
+Cloudflare R2 (files), Cloudinary (images), Razorpay (payments), Gemini/OpenAI
+(user-supplied AI keys), Cloudflare Turnstile (bot checks).
 
-```
-Browser
-  │
-  ├── GET /          → index.html  (SPA shell)
-  ├── GET /app.js    → SPA logic   (vanilla JS, no framework)
-  ├── GET /app.css   → Design system
-  ├── GET /assets/*  → Marketing front page (React/TanStack build)
-  │
-  ├── /api/*         → Express REST API  (JSON)
-  │     ├── /auth/*        Authentication
-  │     ├── /artifacts/*   Artifact CRUD + publish
-  │     ├── /files/*       R2 presigned-URL flow
-  │     ├── /images/*      Cloudinary upload/rename/delete
-  │     ├── /settings/*    Profile + password
-  │     └── /admin/*       User management (admin only)
-  │
-  └── <sub>.biswa.io → Subdomain middleware → serves published artifact HTML
+```text
+Browser / API client → Express (server/app.js)
+  <workspace>.BASE_DOMAIN     → services/notebook-sites.js   public notebooks (Markdown)
+  <artifact>.BASE_DOMAIN      → sites.js                     published artifacts, password gate, reports
+  /healthz                    → readiness probe
+  /verify                     → email verification redirect
+  /.well-known/oauth-…, /oauth/token → routes/oauth.js       OAuth 2.0 server
+  /api/*  (same-origin guard) → diagrams.js, subscriptions.js (+ raw-body webhook), api.js
+  /diagrams/:id/editor        → server-rendered diagram editor
+  everything else             → public/dist (SPA)
 ```
 
-## Request Lifecycle
+## Server layout
 
-1. `server/index.js` — validates env vars, runs `db.init()`, seeds admin, starts Express
-2. `server/app.js`   — Express factory: cookie-parser → subdomain sites → API → static → SPA fallback
-3. `server/sites.js` — Intercepts requests where `req.hostname` ends with `.biswa.io`; serves artifact pages with optional password gate
-4. `server/api.js`   — All `/api/*` routes; exports an Express Router
+```text
+server/
+  index.js            env validation, HTTP start, DB init with retries, cleanup timer, graceful shutdown
+  app.js              routing order above, security headers
+  api.js              auth, artifacts, publishing, usage, settings, admin, reports; mounts routes/*
+  config.js           environment + plan catalog (quotas and plan rules — single source of truth)
+  entitlements.js     resolves a user's effective limits (override > plan ≥ free)
+  db.js               pg pool, additive schema init, transaction()
+  middleware/         auth (cookie session + bearer token), same-origin CSRF guard, userWrite
+  routes/             notes, tokens, oauth, ai, collaboration, library, secrets, storage
+  services/           api-tokens, artifact-access, subdomains, storage-quota, payments,
+                      reports, turnstile, email-tokens, html, integration-schema, notebook-sites
+shared/markdown.mjs   XSS-safe Markdown renderer used by both SPA and server
+scripts/mcp-server.js stdio MCP adapter for Claude
+```
 
-## Authentication
+## Security model
 
-- Sessions use **HttpOnly cookies** containing a signed JWT (`jsonwebtoken`)
-- JWT payload: `{ uid: <uuid> }`
-- Cookie name: `sid`, 7-day expiry, `sameSite: lax`, `secure: true` in production
-- Rate limiting on auth endpoints via `express-rate-limit` (40 req / 15 min per IP)
-- Password reset uses a 32-byte random token, SHA-256 hashed before DB storage, expires in 30 min
+- **Sessions:** HttpOnly `sid` JWT (7 days) carrying `uid` and `sv`
+  (`users.session_version`). Every request re-checks active/banned state and the
+  session version; password change/reset bumps it, signing out other sessions.
+- **CSRF:** published artifacts run arbitrary JS on same-site subdomains, so
+  `SameSite=Lax` is not enough. `middleware/same-origin.js` rejects unsafe
+  cookie-authenticated `/api` requests whose `Origin` is not the app origin.
+  Bearer requests and the signed Razorpay webhook are exempt.
+- **Email:** changing an address resets `email_verified`; admin promotion
+  (`ADMIN_EMAIL`) and publishing require a verified address.
+- **API tokens:** SHA-256 hashed, explicit scopes, route allowlist (no secrets,
+  billing, admin, settings or token management), 120 req/min per user.
+- **OAuth:** authorization code + PKCE S256, operator-registered clients with
+  exact redirect URIs, single-use 5-minute codes, rotating refresh tokens; issued
+  tokens are ordinary scoped API tokens.
+- **Content isolation:** artifacts are served from their own subdomain; public
+  notebooks render escaped Markdown under `default-src 'none'`; diagram editor
+  and SPA forbid framing by other origins. HSTS in production over HTTPS.
+- **Secrets at rest:** AI keys and Secret Keeper values use AES-256-GCM with
+  `KEY_ENCRYPTION_SECRET`.
 
-## Database (Neon PostgreSQL)
+## Plans, quotas and rules
 
-Tables: `users`, `reset_tokens`, `artifacts`, `files`, `images`
+`config.js` defines every plan with the same keys: artifacts, published (live
+sites), diagrams, images, imageMB, fileMB, artifactKB, collaborators, notebooks,
+apiTokens, aiPerDay, plus passwordSharing. The Free plan is built from env vars.
+`entitlements.js` applies: admin override → active paid plan (never below Free)
+→ Free; published is capped at artifacts. The most recent subscription row is
+authoritative. Every quota-changing write runs in a transaction holding the
+user's row lock (`userWrite`, `withQuota`), so concurrent requests cannot exceed
+limits. Daily AI usage is counted in `ai_usage`.
 
-`db.init()` runs on every startup and is safe to re-run:
-- Uses `CREATE TABLE IF NOT EXISTS`
-- Detects incompatible legacy schemas (missing `username` column) and drops/recreates
-- Adds new columns to existing tables via `ALTER TABLE … ADD COLUMN IF NOT EXISTS`
+## Data flows
 
-## File Storage — Cloudflare R2
+- **Artifacts:** drafts (`pages/css/js`) and live copies (`live_*`); publish copies
+  draft → live after quota, subdomain claim (advisory lock shared with notebook
+  workspaces) and optional first-publish review. Up to 30 versions per artifact.
+- **Editor:** autosaves 1.5 s after typing; publish, AI generation and restore
+  save first and stop on failure.
+- **Notes:** Markdown bodies with revision-checked saves; Rich (AFFiNE/BlockSuite)
+  and Markdown editors both read/write the same Markdown; the 6 MB BlockSuite
+  bundle is lazy-loaded.
+- **Storage:** R2 presigned PUT with a pending reservation confirmed by
+  HeadObject; Cloudinary uploads reserve capacity first. Deletions (including
+  account deletion) go through the durable `storage_cleanup` outbox, retried
+  every minute.
+- **Payments:** server-created orders; activation requires a captured payment
+  matching order/amount/currency, exactly once (browser verify, signed webhook or
+  reconciliation). Fixed 30-day plans, no auto-renewal.
 
-Upload flow (browser → R2 direct, never through Node):
-1. Browser sends file metadata to `POST /api/files/presign`
-2. Server creates a DB record and returns a **signed PUT URL** (15 min expiry)
-3. Browser PUTs the file directly to R2 using the signed URL
-4. Download links: permanent public URL (if `R2_PUBLIC_URL` is set) or 7-day signed GET URL
+## Verification
 
-## Image CDN — Cloudinary
-
-- Server receives the image via `multipart/form-data` (`multer`, memory storage, 10 MB limit)
-- Uploads to Cloudinary using `upload_stream` (no temp files)
-- Stores `public_id` + `secure_url` in the DB
-- Rename uses `cloudinary.uploader.rename` (server-side, atomic)
-
-## Published Artifacts
-
-- Each artifact can be assigned a unique subdomain (e.g. `ups.biswa.io`)
-- `server/sites.js` intercepts subdomain requests and serves pages from the DB
-- Optional password protection: bcrypt-hashed, verified on POST `/__unlock`, session via a separate `ap` cookie (12 h)
-- Artifact pages can reference `/style.css` and `/script.js` which serve the artifact's global CSS/JS
-
-## SPA Architecture
-
-`public/app.js` is a self-contained vanilla JS SPA (~1200 lines):
-
-- **State**: single `state` object (user, config, artifacts, files, images, adminUsers, editor state)
-- **Routing**: `navigateTo(view)` switches between views by re-rendering `#main`
-- **API**: thin `api(path, opts)` wrapper over `fetch` with same-origin credentials
-- **Views**: dashboard, artifacts, editor, files, images, admin, settings
-- **Editor**: split-pane — textarea (HTML/CSS/JS tabs) + live `srcdoc` iframe preview
-- **No build step** — loaded directly as `<script src="/app.js">`
-
-## Environment Variables
-
-All config is centralised in `server/config.js`.  
-No code reads `process.env` directly except `config.js` and the `dotenv` call in `index.js`.
+- `npm run check` — syntax, 36 unit/regression tests (mocked DB), TypeScript,
+  production build.
+- `npm run test:e2e` — 15 scenarios against a live server and real PostgreSQL
+  (run in CI with a Postgres service).
+- Not automated: real email, R2, Cloudinary, Razorpay, AI providers, ChatGPT and
+  Claude clients — see the staging checklist in docs/DEPLOYMENT.md.

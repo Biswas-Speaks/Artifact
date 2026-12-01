@@ -4,6 +4,8 @@ frontend/node_modules/
 
 # Environment — NEVER commit real secrets
 .env
+.env.*
+!.env.example
 
 # Build artifacts (built inside Docker)
 public/dist/

@@ -21,10 +21,8 @@ const C        = require('./config');
 
 // ── HTML helpers ────────────────────────────────────────────────────────────
 
-const esc = (s) =>
-  String(s).replace(/[&<>"']/g, (c) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  }[c]));
+const { esc } = require('./services/html');
+const { submitReport } = require('./services/reports');
 
 /** Minimal "info page" wrapper. */
 const infoPage = (title, body) => `<!doctype html><html lang="en">
@@ -216,13 +214,12 @@ async function serve(req, res) {
       return res.send(reportPage(a.name, C.TURNSTILE_SITE_KEY, null, false));
     }
     if (req.method === 'POST') {
-      // Forward to API router handler (reuse the rate limiter and logic there)
-      req.artifactId = a.id;
-      // Make the body available as parsed JSON for the API handler
-      req.body = { ...req.body, artifactId: a.id };
-
-      // Call the /api/report logic inline (avoids circular dependency)
-      return handleReport(req, res, a);
+      const ip = req.headers['cf-connecting-ip'] || req.ip || '';
+      if (tooMany('report:' + ip)) return res.status(429).send(reportPage(a.name, C.TURNSTILE_SITE_KEY, 'Too many reports. Try later.', false));
+      const { reason = '', message = '', 'cf-turnstile-response': turnstileToken = '' } = req.body || {};
+      const result = await submitReport({ artifactId: a.id, reason, message, turnstileToken, ip });
+      return res.status(result.ok ? 200 : result.status)
+        .send(reportPage(a.name, C.TURNSTILE_SITE_KEY, result.ok ? null : result.error, result.ok));
     }
   }
 
@@ -230,7 +227,8 @@ async function serve(req, res) {
   setArtifactHeaders(res);
   res.set('Cache-Control', 'no-cache');
 
-  const p = decodeURIComponent(req.path);
+  let p;
+  try { p = decodeURIComponent(req.path); } catch { return res.status(400).send('Bad request'); }
 
   if (p === '/style.css') return res.type('css').send(a.live_css || '');
   if (p === '/script.js') return res.type('js').send(a.live_js || '');
@@ -261,80 +259,6 @@ ${reportLink}
 </body></html>`;
 
   res.type('html').send(html);
-}
-
-// ── Inline report handler (mirrors /api/report but without Express Router) ───
-
-const { createHmac, createHash } = require('crypto');
-const hashIp = (ip) =>
-  createHmac('sha256', C.IP_SALT).update(String(ip || '')).digest('hex').slice(0, 32);
-
-async function handleReport(req, res, artifact) {
-  const { reason = '', message = '', 'cf-turnstile-response': tsToken = '' } = req.body || {};
-
-  const VALID_REASONS = ['spam', 'phishing', 'malware', 'misinformation', 'illegal', 'harassment', 'other'];
-  if (!VALID_REASONS.includes(reason)) {
-    return res.send(reportPage(artifact.name, C.TURNSTILE_SITE_KEY, 'Please select a reason.', false));
-  }
-
-  // Turnstile check
-  if (C.TURNSTILE_SECRET) {
-    const ip = req.headers['cf-connecting-ip'] || req.ip || '';
-    try {
-      const body = new URLSearchParams({ secret: C.TURNSTILE_SECRET, response: tsToken, remoteip: ip });
-      const r = await fetch('https://challenges.cloudflare.com/turnstile/v1/siteverify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: body.toString(),
-      });
-      const d = await r.json();
-      if (!d.success) {
-        return res.send(reportPage(artifact.name, C.TURNSTILE_SITE_KEY, 'Bot check failed. Please try again.', false));
-      }
-    } catch (e) {
-      console.error('[turnstile] sites.js check error:', e.message);
-    }
-  }
-
-  const ip     = req.headers['cf-connecting-ip'] || req.ip || '';
-  const ipHash = hashIp(ip);
-
-  try {
-    await q(
-      `INSERT INTO reports (artifact_id, reason, message, reporter_ip_hash)
-       VALUES ($1, $2, $3, $4)`,
-      [artifact.id, reason, String(message).slice(0, 500), ipHash]
-    );
-
-    // Count distinct IPs
-    const { rows } = await q(
-      `SELECT COUNT(DISTINCT reporter_ip_hash) AS n
-       FROM   reports WHERE artifact_id = $1 AND status = 'open'`,
-      [artifact.id]
-    );
-    if (Number(rows[0].n) >= 3) {
-      await q(
-        `UPDATE artifacts SET status = 'suspended' WHERE id = $1 AND status != 'suspended'`,
-        [artifact.id]
-      );
-    }
-
-    // Notify admin
-    if (C.ADMIN_EMAIL) {
-      const mail = require('./mail');
-      mail.send(
-        C.ADMIN_EMAIL,
-        `Report received: ${artifact.name} — Biswa Artifacts`,
-        `<p>New report: <b>${artifact.name}</b><br>Reason: ${reason}</p>
-         <p><a href="${C.SITE_URL}/admin">Review →</a></p>`
-      ).catch((e) => console.error('[mail] report notify:', e.message));
-    }
-  } catch (e) {
-    console.error('[sites] report insert error:', e.message);
-    return res.send(reportPage(artifact.name, C.TURNSTILE_SITE_KEY, 'An error occurred. Please try again.', false));
-  }
-
-  return res.send(reportPage(artifact.name, C.TURNSTILE_SITE_KEY, null, true));
 }
 
 // ── Middleware export ───────────────────────────────────────────────────────

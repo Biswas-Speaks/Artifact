@@ -5,9 +5,13 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@blocksuite/blocks": "0.19.5",
+    "@blocksuite/presets": "0.19.5",
+    "@blocksuite/store": "0.19.5",
     "@codemirror/lang-css": "6.3.1",
     "@codemirror/lang-html": "6.4.9",
     "@codemirror/lang-javascript": "6.2.3",
@@ -42,6 +46,7 @@
     "@react-three/fiber": "^9.8.1",
     "@tanstack/react-query": "^5.101.1",
     "@tanstack/react-router": "^1.170.41",
+    "@toeverything/theme": "1.1.23",
     "@uiw/codemirror-theme-vscode": "4.23.7",
     "@uiw/react-codemirror": "4.23.7",
     "class-variance-authority": "^0.7.1",
@@ -76,5 +81,8 @@
     "typescript": "^5.8.3",
     "vite": "^6.3.5",
     "vite-tsconfig-paths": "^5.1.4"
+  },
+  "overrides": {
+    "@blocksuite/icons": "2.1.75"
   }
 }

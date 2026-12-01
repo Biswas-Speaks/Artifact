@@ -1,0 +1,39 @@
+name: Verify
+on: [push, pull_request]
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: biswa_test
+          POSTGRES_PASSWORD: biswa_test
+          POSTGRES_DB: biswa_verify
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U biswa_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      E2E_DATABASE_URL: postgresql://biswa_test:biswa_test@localhost:5432/biswa_verify?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
+      - run: npm ci
+      - run: npm --prefix frontend ci --include=dev
+      - run: npm run check
+      - name: End-to-end API tests (real PostgreSQL)
+        run: |
+          export DATABASE_URL="$E2E_DATABASE_URL" NODE_ENV=development PORT=3901 HOST=127.0.0.1 \
+            BASE_DOMAIN=localhost SITE_URL=http://localhost:3901 PUBLIC_PROTO=http PUBLIC_PORT=3901 COOKIE_SECURE=false \
+            JWT_SECRET="$(openssl rand -hex 32)" KEY_ENCRYPTION_SECRET="$(openssl rand -base64 32)" DOTENV_CONFIG_PATH=/dev/null \
+            E2E_OAUTH_SECRET="$(openssl rand -hex 24)"
+          export OAUTH_CLIENTS="[{\"id\":\"e2e\",\"name\":\"E2E\",\"secret\":\"$E2E_OAUTH_SECRET\",\"redirect_uris\":[\"http://localhost/callback\"]}]"
+          node server/index.js > server.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:3901/healthz && break; sleep 1; done
+          E2E_BASE_URL=http://localhost:3901 npm run test:e2e || (cat server.log; exit 1)

@@ -240,10 +240,11 @@
   }
 }
 
-.studio-shell { display: grid; grid-template-columns: 210px minmax(0,1fr); gap: 38px; }
-.studio-sidebar { position: sticky; top: 108px; height: calc(100svh - 140px); padding-right: 22px; }
-.studio-navigation { display: flex; flex-direction: column; gap: 5px; }
-.studio-nav-link { width: 100%; justify-content: flex-start; height: 42px; color: var(--muted-foreground); }
+.studio-shell { display: grid; grid-template-columns: 220px minmax(0,1fr); gap: 38px; }
+/* Desktop: sticky sidebar that scrolls internally instead of overflowing its box. */
+.studio-sidebar { position: sticky; top: 104px; align-self: start; max-height: calc(100svh - 120px); overflow-y: auto; overscroll-behavior: contain; padding-right: 18px; scrollbar-width: thin; }
+.studio-navigation { display: flex; flex-direction: column; gap: 2px; }
+.studio-nav-link { width: 100%; justify-content: flex-start; height: 38px; color: var(--muted-foreground); }
 .studio-nav-active { background: var(--secondary); color: var(--foreground); }
 .studio-nav-active > svg { color: var(--accent); }
 .studio-nav-count { opacity: .6; }
@@ -255,15 +256,19 @@
 .studio-file-list .studio-asset > div:last-child > button, .studio-file-list .studio-asset > div:last-child > a, .studio-file-list .studio-asset > div:last-child > div { grid-column: 2; grid-row: 1 / 3; margin-top: 0; }
 @media (max-width: 1023px) {
   .studio-shell { display: block; }
-  .studio-sidebar { position: static; height: auto; padding: 0; margin-bottom: 28px; }
-  .studio-navigation { flex-direction: row; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--border); padding-bottom: 14px; }
-  .studio-nav-link { width: auto; padding: 0 12px; }
+  .studio-sidebar { position: static; max-height: none; overflow: visible; padding: 0; margin-bottom: 28px; }
+  /* Tablet: one horizontally scrollable row of tabs (never wraps over content). */
+  .studio-navigation { flex-direction: row; flex-wrap: nowrap; gap: 4px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--border); padding-bottom: 10px; mask-image: linear-gradient(90deg, #000 92%, transparent); }
+  .studio-navigation::-webkit-scrollbar { display: none; }
+  .studio-nav-link { width: auto; flex: none; padding: 0 12px; }
   .studio-nav-count { margin-left: 4px; }
 }
 @media (max-width: 600px) {
-  .studio-sidebar { position: fixed; inset: auto 0 0; z-index: 45; margin: 0; background: var(--card); border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom); }
-  .studio-navigation { flex-wrap: nowrap; justify-content: space-around; border: 0; padding: 6px 4px; }
-  .studio-nav-link { flex-direction: column; height: 54px; gap: 4px; font-size: 10px; padding: 0 8px; }
+  /* Phone: fixed bottom tab bar; content keeps clear of it via padding. */
+  .studio-shell { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  .studio-sidebar { position: fixed; inset: auto 0 0; z-index: 45; margin: 0; background: color-mix(in oklab, var(--card) 92%, transparent); backdrop-filter: blur(14px); border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom); }
+  .studio-navigation { justify-content: flex-start; border: 0; padding: 6px 8px; scroll-snap-type: x proximity; }
+  .studio-nav-link { flex-direction: column; height: 54px; min-width: 62px; gap: 3px; font-size: 10px; padding: 0 6px; scroll-snap-align: start; }
   .studio-nav-count { display: none; }
   .studio-file-list .studio-asset > div:last-child { gap: 4px; }
 }
@@ -365,3 +370,29 @@
     scroll-behavior: auto;
   }
 }
+
+/* ── Shimmer sweep for skeleton loaders and card hover effects ─── */
+@keyframes shimmer {
+  0%   { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+/* Markdown preview (notes) — mirrors the public notebook page typography. */
+.markdown-body { line-height: 1.7; overflow-wrap: anywhere; }
+.markdown-body > * + * { margin-top: .9em; }
+.markdown-body h1, .markdown-body h2, .markdown-body h3 { font-family: var(--font-display, inherit); font-weight: 600; line-height: 1.25; margin-top: 1.4em; }
+.markdown-body h1 { font-size: 1.8em; } .markdown-body h2 { font-size: 1.4em; } .markdown-body h3 { font-size: 1.15em; }
+.markdown-body a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.markdown-body ul { list-style: disc; padding-left: 1.4em; } .markdown-body ol { list-style: decimal; padding-left: 1.4em; }
+.markdown-body li.task { list-style: none; margin-left: -1.2em; }
+.markdown-body code { background: var(--secondary); padding: .1em .35em; border-radius: 5px; font-size: .88em; }
+.markdown-body pre { background: var(--secondary); padding: 14px 16px; border-radius: 10px; overflow-x: auto; }
+.markdown-body pre code { background: none; padding: 0; }
+.markdown-body blockquote { border-left: 3px solid var(--accent); padding-left: 1em; color: var(--muted-foreground); }
+.markdown-body hr { border: 0; border-top: 1px solid var(--border); }
+
+/* Embedded AFFiNE editor: notebooks have their own title field, so hide the
+   editor's page title, and let the editor size to its content. */
+.affine-host .biswa-affine doc-title { display: none; }
+.affine-host .biswa-affine { min-height: 55vh; display: block; }
+.affine-host affine-page-root { padding-top: 12px; }

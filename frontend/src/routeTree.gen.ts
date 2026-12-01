@@ -12,18 +12,28 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as AdminRouteImport } from './routes/admin'
+import { Route as AiRouteImport } from './routes/ai'
 import { Route as ArtifactsRouteImport } from './routes/artifacts'
+import { Route as DiagramsRouteImport } from './routes/diagrams'
 import { Route as DraftsRouteImport } from './routes/drafts'
 import { Route as ExploreRouteImport } from './routes/explore'
 import { Route as FilesRouteImport } from './routes/files'
 import { Route as ForgotRouteImport } from './routes/forgot'
 import { Route as ImagesRouteImport } from './routes/images'
+import { Route as LibraryRouteImport } from './routes/library'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as NotesRouteImport } from './routes/notes'
+import { Route as PricingRouteImport } from './routes/pricing'
+import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as PublishedRouteImport } from './routes/published'
+import { Route as RefundRouteImport } from './routes/refund'
 import { Route as ResetRouteImport } from './routes/reset'
+import { Route as SecretsRouteImport } from './routes/secrets'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as ASlugRouteImport } from './routes/a.$slug'
 import { Route as EditorSlugRouteImport } from './routes/editor.$slug'
+import { Route as LibrarySlugRouteImport } from './routes/library.$slug'
+import { Route as OauthAuthorizeRouteImport } from './routes/oauth.authorize'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -40,9 +50,19 @@ const AdminRoute = AdminRouteImport.update({
   path: '/admin',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AiRoute = AiRouteImport.update({
+  id: '/ai',
+  path: '/ai',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ArtifactsRoute = ArtifactsRouteImport.update({
   id: '/artifacts',
   path: '/artifacts',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DiagramsRoute = DiagramsRouteImport.update({
+  id: '/diagrams',
+  path: '/diagrams',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DraftsRoute = DraftsRouteImport.update({
@@ -70,9 +90,29 @@ const ImagesRoute = ImagesRouteImport.update({
   path: '/images',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LibraryRoute = LibraryRouteImport.update({
+  id: '/library',
+  path: '/library',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NotesRoute = NotesRouteImport.update({
+  id: '/notes',
+  path: '/notes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PricingRoute = PricingRouteImport.update({
+  id: '/pricing',
+  path: '/pricing',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PublishedRoute = PublishedRouteImport.update({
@@ -80,9 +120,19 @@ const PublishedRoute = PublishedRouteImport.update({
   path: '/published',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RefundRoute = RefundRouteImport.update({
+  id: '/refund',
+  path: '/refund',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ResetRoute = ResetRouteImport.update({
   id: '/reset',
   path: '/reset',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SecretsRoute = SecretsRouteImport.update({
+  id: '/secrets',
+  path: '/secrets',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsRoute = SettingsRouteImport.update({
@@ -100,58 +150,98 @@ const EditorSlugRoute = EditorSlugRouteImport.update({
   path: '/editor/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LibrarySlugRoute = LibrarySlugRouteImport.update({
+  id: '/$slug',
+  path: '/$slug',
+  getParentRoute: () => LibraryRoute,
+} as any)
+const OauthAuthorizeRoute = OauthAuthorizeRouteImport.update({
+  id: '/oauth/authorize',
+  path: '/oauth/authorize',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/admin': typeof AdminRoute
+  '/ai': typeof AiRoute
   '/artifacts': typeof ArtifactsRoute
+  '/diagrams': typeof DiagramsRoute
   '/drafts': typeof DraftsRoute
   '/explore': typeof ExploreRoute
   '/files': typeof FilesRoute
   '/forgot': typeof ForgotRoute
   '/images': typeof ImagesRoute
+  '/library': typeof LibraryRouteWithChildren
   '/login': typeof LoginRoute
+  '/notes': typeof NotesRoute
+  '/pricing': typeof PricingRoute
+  '/privacy': typeof PrivacyRoute
   '/published': typeof PublishedRoute
+  '/refund': typeof RefundRoute
   '/reset': typeof ResetRoute
+  '/secrets': typeof SecretsRoute
   '/settings': typeof SettingsRoute
   '/a/$slug': typeof ASlugRoute
   '/editor/$slug': typeof EditorSlugRoute
+  '/library/$slug': typeof LibrarySlugRoute
+  '/oauth/authorize': typeof OauthAuthorizeRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/admin': typeof AdminRoute
+  '/ai': typeof AiRoute
   '/artifacts': typeof ArtifactsRoute
+  '/diagrams': typeof DiagramsRoute
   '/drafts': typeof DraftsRoute
   '/explore': typeof ExploreRoute
   '/files': typeof FilesRoute
   '/forgot': typeof ForgotRoute
   '/images': typeof ImagesRoute
+  '/library': typeof LibraryRouteWithChildren
   '/login': typeof LoginRoute
+  '/notes': typeof NotesRoute
+  '/pricing': typeof PricingRoute
+  '/privacy': typeof PrivacyRoute
   '/published': typeof PublishedRoute
+  '/refund': typeof RefundRoute
   '/reset': typeof ResetRoute
+  '/secrets': typeof SecretsRoute
   '/settings': typeof SettingsRoute
   '/a/$slug': typeof ASlugRoute
   '/editor/$slug': typeof EditorSlugRoute
+  '/library/$slug': typeof LibrarySlugRoute
+  '/oauth/authorize': typeof OauthAuthorizeRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/admin': typeof AdminRoute
+  '/ai': typeof AiRoute
   '/artifacts': typeof ArtifactsRoute
+  '/diagrams': typeof DiagramsRoute
   '/drafts': typeof DraftsRoute
   '/explore': typeof ExploreRoute
   '/files': typeof FilesRoute
   '/forgot': typeof ForgotRoute
   '/images': typeof ImagesRoute
+  '/library': typeof LibraryRouteWithChildren
   '/login': typeof LoginRoute
+  '/notes': typeof NotesRoute
+  '/pricing': typeof PricingRoute
+  '/privacy': typeof PrivacyRoute
   '/published': typeof PublishedRoute
+  '/refund': typeof RefundRoute
   '/reset': typeof ResetRoute
+  '/secrets': typeof SecretsRoute
   '/settings': typeof SettingsRoute
   '/a/$slug': typeof ASlugRoute
   '/editor/$slug': typeof EditorSlugRoute
+  '/library/$slug': typeof LibrarySlugRoute
+  '/oauth/authorize': typeof OauthAuthorizeRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -159,70 +249,109 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/admin'
+    | '/ai'
     | '/artifacts'
+    | '/diagrams'
     | '/drafts'
     | '/explore'
     | '/files'
     | '/forgot'
     | '/images'
+    | '/library'
     | '/login'
+    | '/notes'
+    | '/pricing'
+    | '/privacy'
     | '/published'
+    | '/refund'
     | '/reset'
+    | '/secrets'
     | '/settings'
     | '/a/$slug'
     | '/editor/$slug'
+    | '/library/$slug'
+    | '/oauth/authorize'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/about'
     | '/admin'
+    | '/ai'
     | '/artifacts'
+    | '/diagrams'
     | '/drafts'
     | '/explore'
     | '/files'
     | '/forgot'
     | '/images'
+    | '/library'
     | '/login'
+    | '/notes'
+    | '/pricing'
+    | '/privacy'
     | '/published'
+    | '/refund'
     | '/reset'
+    | '/secrets'
     | '/settings'
     | '/a/$slug'
     | '/editor/$slug'
+    | '/library/$slug'
+    | '/oauth/authorize'
   id:
     | '__root__'
     | '/'
     | '/about'
     | '/admin'
+    | '/ai'
     | '/artifacts'
+    | '/diagrams'
     | '/drafts'
     | '/explore'
     | '/files'
     | '/forgot'
     | '/images'
+    | '/library'
     | '/login'
+    | '/notes'
+    | '/pricing'
+    | '/privacy'
     | '/published'
+    | '/refund'
     | '/reset'
+    | '/secrets'
     | '/settings'
     | '/a/$slug'
     | '/editor/$slug'
+    | '/library/$slug'
+    | '/oauth/authorize'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AboutRoute: typeof AboutRoute
   AdminRoute: typeof AdminRoute
+  AiRoute: typeof AiRoute
   ArtifactsRoute: typeof ArtifactsRoute
+  DiagramsRoute: typeof DiagramsRoute
   DraftsRoute: typeof DraftsRoute
   ExploreRoute: typeof ExploreRoute
   FilesRoute: typeof FilesRoute
   ForgotRoute: typeof ForgotRoute
   ImagesRoute: typeof ImagesRoute
+  LibraryRoute: typeof LibraryRouteWithChildren
   LoginRoute: typeof LoginRoute
+  NotesRoute: typeof NotesRoute
+  PricingRoute: typeof PricingRoute
+  PrivacyRoute: typeof PrivacyRoute
   PublishedRoute: typeof PublishedRoute
+  RefundRoute: typeof RefundRoute
   ResetRoute: typeof ResetRoute
+  SecretsRoute: typeof SecretsRoute
   SettingsRoute: typeof SettingsRoute
   ASlugRoute: typeof ASlugRoute
   EditorSlugRoute: typeof EditorSlugRoute
+  OauthAuthorizeRoute: typeof OauthAuthorizeRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -248,11 +377,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/ai': {
+      id: '/ai'
+      path: '/ai'
+      fullPath: '/ai'
+      preLoaderRoute: typeof AiRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/artifacts': {
       id: '/artifacts'
       path: '/artifacts'
       fullPath: '/artifacts'
       preLoaderRoute: typeof ArtifactsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/diagrams': {
+      id: '/diagrams'
+      path: '/diagrams'
+      fullPath: '/diagrams'
+      preLoaderRoute: typeof DiagramsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/drafts': {
@@ -290,11 +433,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ImagesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/library': {
+      id: '/library'
+      path: '/library'
+      fullPath: '/library'
+      preLoaderRoute: typeof LibraryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/login': {
       id: '/login'
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/notes': {
+      id: '/notes'
+      path: '/notes'
+      fullPath: '/notes'
+      preLoaderRoute: typeof NotesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pricing': {
+      id: '/pricing'
+      path: '/pricing'
+      fullPath: '/pricing'
+      preLoaderRoute: typeof PricingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/privacy': {
+      id: '/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/published': {
@@ -304,11 +475,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublishedRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/refund': {
+      id: '/refund'
+      path: '/refund'
+      fullPath: '/refund'
+      preLoaderRoute: typeof RefundRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/reset': {
       id: '/reset'
       path: '/reset'
       fullPath: '/reset'
       preLoaderRoute: typeof ResetRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/secrets': {
+      id: '/secrets'
+      path: '/secrets'
+      fullPath: '/secrets'
+      preLoaderRoute: typeof SecretsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings': {
@@ -332,25 +517,59 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EditorSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/library/$slug': {
+      id: '/library/$slug'
+      path: '/$slug'
+      fullPath: '/library/$slug'
+      preLoaderRoute: typeof LibrarySlugRouteImport
+      parentRoute: typeof LibraryRoute
+    }
+    '/oauth/authorize': {
+      id: '/oauth/authorize'
+      path: '/oauth/authorize'
+      fullPath: '/oauth/authorize'
+      preLoaderRoute: typeof OauthAuthorizeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
+
+interface LibraryRouteChildren {
+  LibrarySlugRoute: typeof LibrarySlugRoute
+}
+
+const LibraryRouteChildren: LibraryRouteChildren = {
+  LibrarySlugRoute: LibrarySlugRoute,
+}
+
+const LibraryRouteWithChildren =
+  LibraryRoute._addFileChildren(LibraryRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AboutRoute: AboutRoute,
   AdminRoute: AdminRoute,
+  AiRoute: AiRoute,
   ArtifactsRoute: ArtifactsRoute,
+  DiagramsRoute: DiagramsRoute,
   DraftsRoute: DraftsRoute,
   ExploreRoute: ExploreRoute,
   FilesRoute: FilesRoute,
   ForgotRoute: ForgotRoute,
   ImagesRoute: ImagesRoute,
+  LibraryRoute: LibraryRouteWithChildren,
   LoginRoute: LoginRoute,
+  NotesRoute: NotesRoute,
+  PricingRoute: PricingRoute,
+  PrivacyRoute: PrivacyRoute,
   PublishedRoute: PublishedRoute,
+  RefundRoute: RefundRoute,
   ResetRoute: ResetRoute,
+  SecretsRoute: SecretsRoute,
   SettingsRoute: SettingsRoute,
   ASlugRoute: ASlugRoute,
   EditorSlugRoute: EditorSlugRoute,
+  OauthAuthorizeRoute: OauthAuthorizeRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

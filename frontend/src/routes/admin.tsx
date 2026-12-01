@@ -1,3 +1,4 @@
+import { LibraryAdmin } from '@/components/LibraryAdmin';
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import {
@@ -11,9 +12,8 @@ import { useAuth } from "@/lib/auth";
 import { StudioShell } from "@/components/StudioShell";
 
 export const Route = createFileRoute("/admin")({ component: AdminPage });
-const _v = ''; // build timestamp — do not remove
 
-type AdminTab = "pending" | "reports" | "artifacts" | "users";
+type AdminTab = "pending" | "reports" | "artifacts" | "users" | "watermark" | "library";
 
 /* ── Types ────────────────────────────────────────────────────────────── */
 interface AdminUser {
@@ -31,7 +31,12 @@ interface AdminUser {
   max_published: number | null;
   max_artifacts: number | null;
   max_storage_mb: number | null;
+  max_file_mb: number | null;
   max_images: number | null;
+  max_diagrams: number | null;
+  watermark_exempt: boolean;
+  plan_id: string;
+  subscription_expires: string | null;
 }
 
 interface AdminArtifact {
@@ -98,14 +103,27 @@ function AdminPage() {
   const [createError, setCreateError] = useState("");
 
   // ── Edit user dialog ────────────────────────────────────────────────
+  const [grantPlan, setGrantPlan] = useState("nano");
+  const [availablePlans, setAvailablePlans] = useState<{ id: string; name: string }[]>([]);
+  const [planBusy, setPlanBusy] = useState(false);
+  useEffect(() => { apiFetch<{ plans: { id: string; name: string }[] }>("/api/subscriptions/plans").then(r => setAvailablePlans(r.plans || [])).catch(() => {}); }, []);
   const [editUser,       setEditUser]       = useState<AdminUser | null>(null);
   const [editMaxPub,     setEditMaxPub]     = useState("");
   const [editMaxArt,     setEditMaxArt]     = useState("");
   const [editMaxStorage, setEditMaxStorage] = useState("");
+  const [editMaxFiles, setEditMaxFiles] = useState("");
   const [editMaxImages,  setEditMaxImages]  = useState("");
+  const [editMaxDiagrams, setEditMaxDiagrams] = useState("");
+  const [editWmExempt,   setEditWmExempt]   = useState(false);
   const [editRole,       setEditRole]       = useState<"user" | "admin">("user");
   const [saving,         setSaving]         = useState(false);
   const [editError,      setEditError]      = useState("");
+
+  // ── Watermark settings ──────────────────────────────────────────────
+  const [wmText,    setWmText]    = useState("biswa.io");
+  const [wmEnabled, setWmEnabled] = useState(true);
+  const [wmForceAll, setWmForceAll] = useState(false);
+  const [wmSaving,  setWmSaving]  = useState(false);
 
   useEffect(() => {
     document.title = "Admin 2756 Biswa Artifacts";
@@ -135,6 +153,9 @@ function AdminPage() {
       } else if (t === "reports") {
         const r = await apiFetch<{ reports: AdminReport[] }>("/api/admin/reports");
         setReports(r.reports ?? []);
+      } else if (t === "watermark") {
+        const r = await apiFetch<{ watermark: { id: number; text: string; enabled: boolean; force_all: boolean } }>("/api/admin/watermark");
+        if (r.watermark) { setWmText(r.watermark.text); setWmEnabled(r.watermark.enabled); setWmForceAll(r.watermark.force_all); }
       }
     } catch { showNotice(false, "Failed to load data"); }
     finally { setFetching(false); }
@@ -149,7 +170,10 @@ function AdminPage() {
     setEditMaxPub(u.max_published !== null ? String(u.max_published) : "");
     setEditMaxArt(u.max_artifacts !== null ? String(u.max_artifacts) : "");
     setEditMaxStorage(u.max_storage_mb !== null ? String(u.max_storage_mb) : "");
+    setEditMaxFiles(u.max_file_mb != null ? String(u.max_file_mb) : "");
     setEditMaxImages(u.max_images !== null ? String(u.max_images) : "");
+    setEditMaxDiagrams(u.max_diagrams !== null ? String(u.max_diagrams) : "");
+    setEditWmExempt(u.watermark_exempt ?? false);
     setEditError("");
   };
 
@@ -157,7 +181,6 @@ function AdminPage() {
     if (!editUser) return;
     setSaving(true); setEditError("");
     try {
-      // Role change
       if (editRole !== editUser.role) {
         const r = await apiFetch<{ ok?: boolean; error?: string }>(
           `/api/admin/users/${editUser.id}/role`,
@@ -165,8 +188,6 @@ function AdminPage() {
         );
         if (r.error) { setEditError(r.error); return; }
       }
-
-      // Limits
       const toVal = (s: string) => s.trim() === "" ? null : parseInt(s, 10);
       const r = await apiFetch<{ ok?: boolean; error?: string }>(
         `/api/admin/users/${editUser.id}/limits`,
@@ -176,13 +197,14 @@ function AdminPage() {
             max_published:  toVal(editMaxPub),
             max_artifacts:  toVal(editMaxArt),
             max_storage_mb: toVal(editMaxStorage),
+            max_file_mb:    toVal(editMaxFiles),
             max_images:     toVal(editMaxImages),
+            max_diagrams:   toVal(editMaxDiagrams),
+            watermark_exempt: editWmExempt,
           }),
         }
       );
       if (r.error) { setEditError(r.error); return; }
-
-      // Update local state
       setUsers(prev => prev.map(u => u.id === editUser.id ? {
         ...u,
         role:           editRole,
@@ -190,11 +212,43 @@ function AdminPage() {
         max_published:  toVal(editMaxPub),
         max_artifacts:  toVal(editMaxArt),
         max_storage_mb: toVal(editMaxStorage),
+        max_file_mb:    toVal(editMaxFiles),
         max_images:     toVal(editMaxImages),
+        max_diagrams:   toVal(editMaxDiagrams),
+        watermark_exempt: editWmExempt,
       } : u));
       setEditUser(null);
       showNotice(true, `${editUser.username} updated.`);
     } finally { setSaving(false); }
+  };
+
+  const saveWatermark = async () => {
+    setWmSaving(true);
+    try {
+      const r = await apiFetch<{ ok?: boolean; error?: string }>("/api/admin/watermark", {
+        method: "PATCH",
+        body: JSON.stringify({ text: wmText, enabled: wmEnabled, force_all: wmForceAll }),
+      });
+      if (r.error) { showNotice(false, r.error); return; }
+      showNotice(true, "Watermark settings updated.");
+    } finally { setWmSaving(false); }
+  };
+
+  const grantSubscription = async (userId: string, planId: string) => {
+    const r = await apiFetch<{ ok?: boolean; error?: string }>(`/api/subscriptions/admin/${userId}/grant`, {
+      method: "PATCH", body: JSON.stringify({ planId }),
+    });
+    if (r.error) { showNotice(false, r.error); return; }
+    showNotice(true, `Subscription granted: ${planId}`);
+  };
+
+  const revokeSubscription = async (userId: string) => {
+    if (!confirm("Revoke this user's subscription?")) return;
+    const r = await apiFetch<{ ok?: boolean; error?: string }>(`/api/subscriptions/admin/${userId}/revoke`, {
+      method: "PATCH",
+    });
+    if (r.error) { showNotice(false, r.error); return; }
+    showNotice(true, "Subscription revoked.");
   };
 
   /* ── User actions ────────────────────────────────────────────────── */
@@ -308,6 +362,8 @@ function AdminPage() {
   if (!user.is_admin) return null;
 
   const TABS: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
+    { id: "library", label: "Library", icon: <Globe size={14} /> },
+    { id: "watermark", label: "Watermark", icon: <Settings size={14} /> },
     { id: "pending",   label: `Pending (${pending.length})`,                                          icon: <Clock size={14} /> },
     { id: "reports",   label: `Reports (${reports.filter(r => r.status === "open").length})`,         icon: <AlertTriangle size={14} /> },
     { id: "artifacts", label: "All artifacts",                                                         icon: <Globe size={14} /> },
@@ -319,6 +375,13 @@ function AdminPage() {
 
   return (
     <StudioShell view="admin">
+      {tab === 'library' && <LibraryAdmin />}
+      {tab === 'watermark' && <section className="my-4 space-y-3 rounded border p-4">
+        <label className="block">Watermark text<input className="ml-3 rounded border bg-background p-2" value={wmText} onChange={e => setWmText(e.target.value)} maxLength={100} /></label>
+        <label className="flex gap-2"><input type="checkbox" checked={wmEnabled} onChange={e => setWmEnabled(e.target.checked)} />Enabled</label>
+        <label className="flex gap-2"><input type="checkbox" checked={wmForceAll} onChange={e => setWmForceAll(e.target.checked)} />Apply to all accounts, including paid and exempt users</label>
+        <Button disabled={wmSaving} onClick={() => void saveWatermark()}>Save watermark</Button>
+      </section>}
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-5">
         <div className="flex items-center gap-2">
@@ -700,6 +763,18 @@ function AdminPage() {
               </select>
             </div>
 
+            <div className="space-y-2 rounded border p-3">
+              <p className="font-semibold">Subscription</p>
+              <p className="text-sm">Current: {editUser?.plan_id || 'free'}</p>
+              <select aria-label="Grant plan" value={grantPlan} onChange={e => setGrantPlan(e.target.value)} className={inputCls}>
+                {availablePlans.filter(p => p.id !== 'free').map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+              <div className="flex gap-2">
+                <Button type="button" disabled={planBusy} onClick={() => { if (!editUser) return; setPlanBusy(true); void grantSubscription(editUser.id, grantPlan).then(() => loadTab('users')).catch(() => showNotice(false, 'Plan update failed')).finally(() => setPlanBusy(false)); }}>Grant plan</Button>
+                <Button type="button" variant="outline" disabled={planBusy} onClick={() => { if (!editUser) return; setPlanBusy(true); void revokeSubscription(editUser.id).then(() => loadTab('users')).catch(() => showNotice(false, 'Plan update failed')).finally(() => setPlanBusy(false)); }}>Revoke plan</Button>
+              </div>
+            </div>
+            <label className="flex gap-2"><input type="checkbox" checked={editWmExempt} onChange={e => setEditWmExempt(e.target.checked)} />Exempt from ordinary diagram watermarks</label>
             {/* Quota overrides */}
             <div>
               <p className="text-sm font-semibold mb-3">Quota overrides <span className="text-xs font-normal text-muted-foreground">(blank = global default)</span></p>
@@ -717,10 +792,16 @@ function AdminPage() {
                     placeholder="default" className={inputCls} />
                 </div>
                 <div>
-                  <label className="text-xs text-muted-foreground">Storage (MB)</label>
+                  <label className="text-xs text-muted-foreground">Image storage (MB)</label>
                   <input type="number" min={0} value={editMaxStorage}
                     onChange={e => setEditMaxStorage(e.target.value)}
-                    placeholder="default" className={inputCls} />
+                    placeholder="plan default" className={inputCls} />
+                </div>
+                <div>
+                  <label className="text-xs text-muted-foreground">File storage (MB)</label>
+                  <input type="number" min={0} value={editMaxFiles}
+                    onChange={e => setEditMaxFiles(e.target.value)}
+                    placeholder="plan default" className={inputCls} />
                 </div>
                 <div>
                   <label className="text-xs text-muted-foreground">Max images</label>

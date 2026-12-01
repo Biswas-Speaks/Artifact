@@ -67,6 +67,9 @@ function validateSubdomain(name, isAdmin = false) {
   if (n.startsWith('xn--')) {
     return { ok: false, reason: 'Subdomain cannot begin with "xn--"' };
   }
+  if (n.includes('--')) {
+    return { ok: false, reason: 'Subdomain cannot contain consecutive hyphens' };
+  }
 
   // Reserved list
   if (RESERVED.has(n)) {

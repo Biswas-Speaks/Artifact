@@ -11,61 +11,31 @@
 
 const { Pool } = require('pg');
 
+// sslmode in DATABASE_URL takes precedence (e.g. sslmode=disable for a local
+// database). DB_SSL_REJECT_UNAUTHORIZED=true enables strict certificate checks.
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl:  { rejectUnauthorized: false },
-  max:  4,
+  ssl:  { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED === 'true' },
+  max:  Number(process.env.DB_POOL_MAX) || 10,
   idleTimeoutMillis: 20_000,
+  connectionTimeoutMillis: 10_000,
 });
 
 pool.on('error', (err) => console.error('[db] idle client error:', err.message));
 
-/**
- * Execute a SQL query.
- * @param {string}   text   Parameterised SQL
- * @param {any[]}   [params] Bind parameters
- * @returns {Promise<import('pg').QueryResult>}
- */
 const q = (text, params) => pool.query(text, params);
 
-/**
- * Initialise the database schema.
- * All alterations are idempotent ("ADD COLUMN IF NOT EXISTS").
- * @returns {Promise<void>}
- */
 async function init() {
   // ── Compatibility check ────────────────────────────────────────────────
   const { rows: [tableRow] } = await q(`SELECT to_regclass('public.users') AS t`);
 
   if (tableRow.t) {
     const { rows: cols } = await q(`
-      SELECT column_name
-      FROM   information_schema.columns
-      WHERE  table_schema = 'public'
-        AND  table_name   = 'users'
-        AND  column_name  = 'username'
+      SELECT column_name FROM information_schema.columns
+      WHERE  table_schema='public' AND table_name='users' AND column_name='username'
     `);
-
     if (cols.length === 0) {
-      // Existing table from a different project — log and drop cascade
-      const { rows: allCols } = await q(`
-        SELECT column_name
-        FROM   information_schema.columns
-        WHERE  table_schema = 'public' AND table_name = 'users'
-        ORDER  BY ordinal_position
-      `);
-      console.warn(
-        '[db] Existing users table has incompatible schema (' +
-        allCols.map((r) => r.column_name).join(', ') +
-        ') — recreating…'
-      );
-
-      for (const tbl of [
-        'artifact_versions', 'email_tokens', 'reports',
-        'images', 'files', 'artifacts', 'reset_tokens', 'users',
-      ]) {
-        await q(`DROP TABLE IF EXISTS ${tbl} CASCADE`);
-      }
+      throw new Error('Unsupported legacy users schema. Back up the database and migrate it explicitly; automatic table deletion is disabled.');
     }
   }
 
@@ -87,9 +57,7 @@ async function init() {
       created_at           TIMESTAMPTZ DEFAULT now()
     )
   `);
-
-  // Idempotent alterations for existing deployments
-  const userAlterations = [
+  for (const sql of [
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS full_name            TEXT    NOT NULL DEFAULT ''`,
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS role                 TEXT    NOT NULL DEFAULT 'user'`,
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS active               BOOLEAN NOT NULL DEFAULT TRUE`,
@@ -98,15 +66,22 @@ async function init() {
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS trusted              BOOLEAN NOT NULL DEFAULT FALSE`,
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS banned               BOOLEAN NOT NULL DEFAULT FALSE`,
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin             BOOLEAN NOT NULL DEFAULT FALSE`,
-    // Per-user quota overrides (NULL = use global default from config)
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS max_published    INTEGER`,
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS max_artifacts    INTEGER`,
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS max_storage_mb   INTEGER`,
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS max_images       INTEGER`,
-  ];
-  for (const sql of userAlterations) await q(sql);
+    // Diagrams + subscription columns
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS max_diagrams     INTEGER`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS watermark_exempt BOOLEAN NOT NULL DEFAULT FALSE`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_id          TEXT    NOT NULL DEFAULT 'free'`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS subscription_expires TIMESTAMPTZ`,
+    // Separate admin override for R2 file storage (max_storage_mb covers images).
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS max_file_mb      INTEGER`,
+    // Bumped on password change/reset so older session cookies stop working.
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version  INTEGER NOT NULL DEFAULT 0`,
+  ]) await q(sql);
 
-  // ── Email verification tokens ─────────────────────────────────────────
+  // ── Email tokens ──────────────────────────────────────────────────────
   await q(`
     CREATE TABLE IF NOT EXISTS email_tokens (
       token_hash  TEXT        PRIMARY KEY,
@@ -149,9 +124,7 @@ async function init() {
       updated_at     TIMESTAMPTZ DEFAULT now()
     )
   `);
-
-  // Idempotent alterations for artifacts
-  const artifactAlterations = [
+  for (const sql of [
     `ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS review_status TEXT        NOT NULL DEFAULT 'approved'`,
     `ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS live_pages    JSONB`,
     `ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS live_css      TEXT`,
@@ -159,30 +132,15 @@ async function init() {
     `ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS draft_hash    TEXT`,
     `ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS live_hash     TEXT`,
     `ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS published_at  TIMESTAMPTZ`,
-  ];
-  for (const sql of artifactAlterations) await q(sql);
+  ]) await q(sql);
 
-  // ── Backfill: copy current pages/css/js → live_* for already-published artifacts
   await q(`
-    UPDATE artifacts
-    SET    live_pages   = pages,
-           live_css     = css,
-           live_js      = js,
-           live_hash    = draft_hash,
-           published_at = COALESCE(published_at, updated_at)
-    WHERE  status = 'published'
-      AND  live_pages IS NULL
+    UPDATE artifacts SET live_pages=pages, live_css=css, live_js=js,
+           live_hash=draft_hash, published_at=COALESCE(published_at,updated_at)
+    WHERE  status='published' AND live_pages IS NULL
   `);
 
-  // ── Backfill: set review_status = 'approved' for already-published artifacts
-  await q(`
-    UPDATE artifacts
-    SET    review_status = 'approved'
-    WHERE  status = 'published'
-      AND  review_status = 'pending'
-  `);
-
-  // ── Artifact versions (last 5 live snapshots) ─────────────────────────
+  // ── Artifact versions — extended with AI fields ────────────────────────
   await q(`
     CREATE TABLE IF NOT EXISTS artifact_versions (
       id           UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -190,10 +148,20 @@ async function init() {
       pages        JSONB       NOT NULL,
       css          TEXT        NOT NULL DEFAULT '',
       js           TEXT        NOT NULL DEFAULT '',
+      source       TEXT        NOT NULL DEFAULT 'manual',
+      prompt       TEXT,
+      size_bytes   INTEGER     NOT NULL DEFAULT 0,
+      created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
       published_at TIMESTAMPTZ NOT NULL DEFAULT now()
     )
   `);
-  await q(`CREATE INDEX IF NOT EXISTS artifact_versions_artifact_id_idx ON artifact_versions(artifact_id, published_at DESC)`);
+  for (const sql of [
+    `ALTER TABLE artifact_versions ADD COLUMN IF NOT EXISTS source       TEXT    NOT NULL DEFAULT 'manual'`,
+    `ALTER TABLE artifact_versions ADD COLUMN IF NOT EXISTS prompt       TEXT`,
+    `ALTER TABLE artifact_versions ADD COLUMN IF NOT EXISTS size_bytes   INTEGER NOT NULL DEFAULT 0`,
+    `ALTER TABLE artifact_versions ADD COLUMN IF NOT EXISTS created_at   TIMESTAMPTZ NOT NULL DEFAULT now()`,
+  ]) await q(sql);
+  await q(`CREATE INDEX IF NOT EXISTS artifact_versions_artifact_id_idx ON artifact_versions(artifact_id, created_at DESC)`);
 
   // ── Reports ───────────────────────────────────────────────────────────
   await q(`
@@ -209,7 +177,7 @@ async function init() {
   `);
   await q(`CREATE INDEX IF NOT EXISTS reports_artifact_id_idx ON reports(artifact_id)`);
 
-  // ── Files (Cloudflare R2) ──────────────────────────────────────────────
+  // ── Files (Cloudflare R2) — add status column ──────────────────────────
   await q(`
     CREATE TABLE IF NOT EXISTS files (
       id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -219,13 +187,17 @@ async function init() {
       size        BIGINT      DEFAULT 0,
       mime        TEXT,
       confirmed   BOOLEAN     NOT NULL DEFAULT TRUE,
+      status      TEXT        NOT NULL DEFAULT 'ready',
       created_at  TIMESTAMPTZ DEFAULT now()
     )
   `);
-  // Idempotent: add confirmed column for existing deployments
   await q(`ALTER TABLE files ADD COLUMN IF NOT EXISTS confirmed BOOLEAN NOT NULL DEFAULT TRUE`);
+  await q(`ALTER TABLE files ADD COLUMN IF NOT EXISTS status    TEXT    NOT NULL DEFAULT 'ready'`);
+  // Backfill existing rows
+  await q(`UPDATE files SET status='ready'   WHERE confirmed=TRUE  AND (status IS NULL OR status='')`);
+  await q(`UPDATE files SET status='pending' WHERE confirmed=FALSE AND (status IS NULL OR status='')`);
 
-  // ── Images (Cloudinary) ────────────────────────────────────────────────
+  // ── Images (Cloudinary) — add bytes column ─────────────────────────────
   await q(`
     CREATE TABLE IF NOT EXISTS images (
       id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -233,20 +205,262 @@ async function init() {
       public_id   TEXT        NOT NULL,
       name        TEXT        NOT NULL,
       url         TEXT        NOT NULL,
+      bytes       BIGINT      NOT NULL DEFAULT 0,
       created_at  TIMESTAMPTZ DEFAULT now()
     )
   `);
+  await q(`ALTER TABLE images ADD COLUMN IF NOT EXISTS bytes BIGINT NOT NULL DEFAULT 0`);
+
+  // ── User AI settings (BYOK) ────────────────────────────────────────────
+  await q(`
+    CREATE TABLE IF NOT EXISTS user_ai_settings (
+      user_id       UUID        PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      provider      TEXT        NOT NULL,
+      model         TEXT        NOT NULL,
+      key_cipher    TEXT        NOT NULL,
+      key_iv        TEXT        NOT NULL,
+      key_tag       TEXT        NOT NULL,
+      key_last4     TEXT        NOT NULL DEFAULT '',
+      key_version   INTEGER     NOT NULL DEFAULT 1,
+      status        TEXT        NOT NULL DEFAULT 'verified',
+      verified_at   TIMESTAMPTZ,
+      updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+  `);
+
+  // ── AI messages (prompts + assistant notes only — never keys) ──────────
+  await q(`
+    CREATE TABLE IF NOT EXISTS ai_messages (
+      id           UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+      artifact_id  UUID        REFERENCES artifacts(id) ON DELETE CASCADE,
+      role         TEXT        NOT NULL,
+      content      TEXT        NOT NULL,
+      version_id   UUID,
+      created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+  `);
+  await q(`CREATE INDEX IF NOT EXISTS ai_messages_artifact_id_idx ON ai_messages(artifact_id, created_at ASC)`);
+
+  // ── Diagrams (Biswa Diagrams) ─────────────────────────────────────────
+  await q(`
+    CREATE TABLE IF NOT EXISTS diagrams (
+      id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id     UUID        REFERENCES users(id) ON DELETE CASCADE,
+      title       TEXT        NOT NULL DEFAULT 'Untitled diagram',
+      data        JSONB       NOT NULL DEFAULT '{"nodes":[],"edges":[]}'::jsonb,
+      created_at  TIMESTAMPTZ DEFAULT now(),
+      updated_at  TIMESTAMPTZ DEFAULT now()
+    )
+  `);
+  await q(`CREATE INDEX IF NOT EXISTS diagrams_user_id_idx ON diagrams(user_id, updated_at DESC)`);
+
+  // ── Subscriptions ──────────────────────────────────────────────────────
+  await q(`
+    CREATE TABLE IF NOT EXISTS subscriptions (
+      id              UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id         UUID        REFERENCES users(id) ON DELETE CASCADE,
+      plan_id         TEXT        NOT NULL DEFAULT 'free',
+      status          TEXT        NOT NULL DEFAULT 'active',  -- active | expired | cancelled
+      razorpay_sub_id TEXT,
+      current_period_end TIMESTAMPTZ,
+      created_at      TIMESTAMPTZ DEFAULT now(),
+      updated_at      TIMESTAMPTZ DEFAULT now()
+    )
+  `);
+  await q(`CREATE UNIQUE INDEX IF NOT EXISTS subscriptions_user_id_active_idx ON subscriptions(user_id) WHERE status='active'`);
+
+  // ── Payments (Razorpay) ─────────────────────────────────────────────────
+  await q(`
+    CREATE TABLE IF NOT EXISTS payments (
+      id              UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id         UUID        REFERENCES users(id) ON DELETE CASCADE,
+      subscription_id UUID        REFERENCES subscriptions(id) ON DELETE CASCADE,
+      plan_id         TEXT        NOT NULL,
+      razorpay_order_id   TEXT,
+      razorpay_payment_id TEXT,
+      razorpay_signature  TEXT,
+      amount          INTEGER     NOT NULL,  -- in paise
+      currency        TEXT        NOT NULL DEFAULT 'INR',
+      status          TEXT        NOT NULL DEFAULT 'created', -- created | paid | failed
+      created_at      TIMESTAMPTZ DEFAULT now()
+    )
+  `);
+  await q(`CREATE INDEX IF NOT EXISTS payments_user_id_idx ON payments(user_id, created_at DESC)`);
+
+  // ── Watermark settings (admin-configurable) ────────────────────────────
+  await q(`
+    CREATE TABLE IF NOT EXISTS watermark_settings (
+      id          INTEGER     PRIMARY KEY DEFAULT 1,
+      text        TEXT        NOT NULL DEFAULT 'biswa.io',
+      enabled     BOOLEAN     NOT NULL DEFAULT TRUE,
+      force_all   BOOLEAN     NOT NULL DEFAULT FALSE,
+      updated_at  TIMESTAMPTZ DEFAULT now()
+    )
+  `);
+  await q(`INSERT INTO watermark_settings (id, text, enabled, force_all)
+           VALUES (1, 'biswa.io', TRUE, FALSE)
+           ON CONFLICT (id) DO NOTHING`);
+
+  // ── Library posts (blog/knowledge-base articles) ───────────────────────
+  try {
+    await q(`
+      CREATE TABLE IF NOT EXISTS library_posts (
+        id           UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+        title        TEXT        NOT NULL,
+        slug         TEXT        UNIQUE NOT NULL,
+        excerpt      TEXT,
+        banner_url   TEXT,
+        html_content TEXT        NOT NULL DEFAULT '',
+        tags         TEXT[]      DEFAULT '{}',
+        published    BOOLEAN     NOT NULL DEFAULT FALSE,
+        author_id    UUID        REFERENCES users(id) ON DELETE SET NULL,
+        view_count   INTEGER     NOT NULL DEFAULT 0,
+        created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await q(`CREATE INDEX IF NOT EXISTS library_posts_published_idx ON library_posts(published, created_at DESC)`);
+    await q(`CREATE INDEX IF NOT EXISTS library_posts_slug_idx ON library_posts(slug)`);
+    console.log('[db] library_posts ready');
+  } catch (err) {
+    console.error('[db] library_posts migration error:', err.message);
+    throw err;
+  }
+
+  // ── User secrets (encrypted key/value store per user) ──────────────────
+  try {
+    await q(`
+      CREATE TABLE IF NOT EXISTS user_secrets (
+        id              UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id         UUID        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name            TEXT        NOT NULL,
+        encrypted_value TEXT        NOT NULL,
+        note            TEXT,
+        created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE(user_id, name)
+      )
+    `);
+    await q(`CREATE INDEX IF NOT EXISTS user_secrets_user_idx ON user_secrets(user_id)`);
+    console.log('[db] user_secrets ready');
+  } catch (err) {
+    console.error('[db] user_secrets migration error:', err.message);
+    throw err;
+  }
+
+  // ── Artifact collaborators (shared editing / viewing) ──────────────────
+  try {
+    await q(`
+      CREATE TABLE IF NOT EXISTS artifact_collaborators (
+        id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+        artifact_id UUID        NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+        user_id     UUID        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        role        TEXT        NOT NULL DEFAULT 'viewer' CHECK (role IN ('viewer','editor','owner')),
+        invited_by  UUID        REFERENCES users(id) ON DELETE SET NULL,
+        created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE(artifact_id, user_id)
+      )
+    `);
+    await q(`CREATE INDEX IF NOT EXISTS artifact_collaborators_artifact_idx ON artifact_collaborators(artifact_id)`);
+    await q(`CREATE INDEX IF NOT EXISTS artifact_collaborators_user_idx ON artifact_collaborators(user_id)`);
+    console.log('[db] artifact_collaborators ready');
+  } catch (err) {
+    console.error('[db] artifact_collaborators migration error:', err.message);
+    throw err;
+  }
+
+  // ── Artifact comments (threaded via parent_id) ─────────────────────────
+  try {
+    await q(`
+      CREATE TABLE IF NOT EXISTS artifact_comments (
+        id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+        artifact_id UUID        NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+        user_id     UUID        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        parent_id   UUID        REFERENCES artifact_comments(id) ON DELETE CASCADE,
+        body        TEXT        NOT NULL,
+        created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await q(`CREATE INDEX IF NOT EXISTS artifact_comments_artifact_idx ON artifact_comments(artifact_id, created_at)`);
+    console.log('[db] artifact_comments ready');
+  } catch (err) {
+    console.error('[db] artifact_comments migration error:', err.message);
+    throw err;
+  }
+
+  // Durable reservations and deletion outbox: failed external deletions are retried.
+  await q(`CREATE TABLE IF NOT EXISTS upload_reservations (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    public_id TEXT NOT NULL, bytes BIGINT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`);
+  await q(`CREATE INDEX IF NOT EXISTS upload_reservations_user_idx ON upload_reservations(user_id)`);
+  await q(`CREATE TABLE IF NOT EXISTS storage_cleanup (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(), provider TEXT NOT NULL, object_key TEXT NOT NULL,
+    retry_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(provider,object_key)
+  )`);
+
+  await q(`CREATE TABLE IF NOT EXISTS note_workspaces (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`);
+  await q(`CREATE TABLE IF NOT EXISTS notebooks (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(), workspace_id UUID NOT NULL REFERENCES note_workspaces(id) ON DELETE CASCADE,
+    title TEXT NOT NULL, slug TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', revision INTEGER NOT NULL DEFAULT 1,
+    published BOOLEAN NOT NULL DEFAULT FALSE, live_body TEXT, live_title TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(workspace_id,slug)
+  )`);
+  await q(`CREATE TABLE IF NOT EXISTS api_tokens (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, scopes TEXT[] NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(), expires_at TIMESTAMPTZ NOT NULL, last_used_at TIMESTAMPTZ, revoked_at TIMESTAMPTZ
+  )`);
+  await q(`CREATE INDEX IF NOT EXISTS api_tokens_user_idx ON api_tokens(user_id)`);
+  // OAuth-issued tokens: client_id marks them; refresh tokens are stored hashed.
+  for (const sql of [
+    `ALTER TABLE api_tokens ADD COLUMN IF NOT EXISTS client_id TEXT`,
+    `ALTER TABLE api_tokens ADD COLUMN IF NOT EXISTS refresh_hash TEXT UNIQUE`,
+    `ALTER TABLE api_tokens ADD COLUMN IF NOT EXISTS refresh_expires_at TIMESTAMPTZ`,
+  ]) await q(sql);
+  await q(`CREATE TABLE IF NOT EXISTS oauth_codes (
+    code_hash TEXT PRIMARY KEY, client_id TEXT NOT NULL,
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    scopes TEXT[] NOT NULL, redirect_uri TEXT NOT NULL, code_challenge TEXT,
+    expires_at TIMESTAMPTZ NOT NULL, used BOOLEAN NOT NULL DEFAULT FALSE
+  )`);
+
+  // One row per AI generation request; enforces the plan's daily AI rule
+  // across restarts and multiple server instances.
+  await q(`CREATE TABLE IF NOT EXISTS ai_usage (
+    id BIGSERIAL PRIMARY KEY, user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`);
+  await q(`CREATE INDEX IF NOT EXISTS ai_usage_user_time_idx ON ai_usage(user_id, created_at DESC)`);
 
   console.log('[db] Tables ready');
 }
 
-// ── Readiness flag ─────────────────────────────────────────────────────────
 let _ready = false;
-
-/** Returns true once the DB has been initialised successfully. */
-const isReady = () => _ready;
-
-/** Called by server/index.js after init() + seedAdmin() succeed. */
+const isReady  = () => _ready;
 const setReady = (v) => { _ready = v; };
 
-module.exports = { q, init, isReady, setReady };
+// Every statement in a transaction must use the same checked-out connection.
+async function transaction(fn) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client.query.bind(client));
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+/** Close the pool during graceful shutdown. */
+const close = () => pool.end();
+
+module.exports = { q, init, isReady, setReady, transaction, close };

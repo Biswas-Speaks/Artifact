@@ -19,7 +19,10 @@ if ! command -v node >/dev/null || [ "$(node -v | cut -d. -f1 | tr -d v)" -lt 18
 fi
 
 echo "→ Dependencies"
-npm install --omit=dev
+npm ci --omit=dev
+npm --prefix frontend ci --include=dev
+npm --prefix frontend run typecheck
+npm --prefix frontend run build
 
 echo "→ Caddy"
 if ! command -v caddy >/dev/null; then

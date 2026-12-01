@@ -1,0 +1,82 @@
+'use strict';
+
+/**
+ * server/entitlements.js
+ * Resolves the effective quota limits for a user.
+ *
+ * Limits cover storage/count quotas and plan rules (artifact size,
+ * collaborators, notebooks, API tokens, daily AI generations).
+ *
+ * Precedence for every limit:
+ *   1. Explicit administrator override on the user row (including 0).
+ *   2. Active paid plan — never lower than the free tier, so a customised
+ *      free-tier environment cannot make a paid plan worse than free.
+ *   3. Free tier (built from environment defaults in config.js).
+ *
+ * The most recent subscription row is authoritative when present. Legacy
+ * users.plan_id / subscription_expires fields are honoured only when the user
+ * has no subscription row at all.
+ */
+
+const C = require('./config');
+const { q } = require('./db');
+
+/** Admin override column for each quota key. */
+const OVERRIDE_COLUMN = Object.freeze({
+  artifacts: 'max_artifacts',
+  published: 'max_published',
+  diagrams:  'max_diagrams',
+  images:    'max_images',
+  imageMB:   'max_storage_mb',
+  fileMB:    'max_file_mb',
+});
+
+const USER_COLUMNS = `id,plan_id,subscription_expires,max_artifacts,max_published,max_diagrams,
+  max_images,max_storage_mb,max_file_mb,watermark_exempt`;
+
+function resolveEntitlements(user, subscription, now = new Date()) {
+  const subscriptionValid = !!subscription && subscription.status === 'active' &&
+    new Date(subscription.current_period_end) > now;
+  const legacyValid = !subscription && !!user.subscription_expires && new Date(user.subscription_expires) > now;
+  const candidate = subscriptionValid ? subscription.plan_id : legacyValid ? user.plan_id : 'free';
+  const plan = C.getPlan(candidate);
+  const active = plan.id !== 'free' && (subscriptionValid || legacyValid);
+  const free = C.PLAN_BY_ID.free;
+
+  const limits = {};
+  for (const key of C.QUOTA_KEYS) {
+    const override = user[OVERRIDE_COLUMN[key]];
+    const planValue = active ? Math.max(plan[key], free[key]) : free[key];
+    limits[key] = override ?? planValue;
+  }
+  // A user cannot publish more artifacts than they can own.
+  limits.published = Math.min(limits.published, limits.artifacts);
+
+  return {
+    plan, planId: plan.id, active,
+    passwordSharing: active ? plan.passwordSharing : free.passwordSharing,
+    expiresAt: active ? (subscription?.current_period_end || user.subscription_expires || null) : null,
+    limits,
+  };
+}
+
+async function getEntitlements(uid, query = q) {
+  const { rows } = await query(`SELECT ${USER_COLUMNS} FROM users WHERE id=$1`, [uid]);
+  if (!rows[0]) throw Object.assign(new Error('User not found'), { status: 401 });
+  const { rows: subs } = await query(
+    `SELECT plan_id,status,current_period_end FROM subscriptions
+     WHERE user_id=$1 ORDER BY created_at DESC LIMIT 1`, [uid]);
+  return { ...resolveEntitlements(rows[0], subs[0]), user: rows[0] };
+}
+
+async function getWatermark(uid) {
+  const { rows } = await q('SELECT text,enabled,force_all FROM watermark_settings WHERE id=1');
+  const wm = rows[0] || { text: C.WATERMARK_TEXT, enabled: true, force_all: C.WATERMARK_FORCE };
+  const entitlement = await getEntitlements(uid);
+  return {
+    watermark: !!(wm.enabled && (wm.force_all || (!entitlement.user.watermark_exempt && !entitlement.active))),
+    text: wm.text,
+  };
+}
+
+module.exports = { resolveEntitlements, getEntitlements, getWatermark, OVERRIDE_COLUMN };

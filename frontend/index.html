@@ -16,6 +16,15 @@
   </head>
   <body>
     <div id="root"></div>
+    <!-- Dev error overlay: catches uncaught JS errors and displays them visibly -->
+    <script>
+      window.addEventListener('error', function(e) {
+        document.body.innerHTML = '<div style="font-family:monospace;background:#1a0a0a;color:#ff6b6b;padding:24px;min-height:100vh;white-space:pre-wrap;font-size:13px"><b style=\'font-size:16px\'>⚠ JavaScript Error</b>\n\n' + (e.message || '') + '\n\nFile: ' + (e.filename || '') + ':' + (e.lineno + ':' + e.colno) + '\n\n' + (e.error && e.error.stack ? e.error.stack : '') + '</div>';
+      });
+      window.addEventListener('unhandledrejection', function(e) {
+        document.body.innerHTML = '<div style="font-family:monospace;background:#1a0a0a;color:#ff6b6b;padding:24px;min-height:100vh;white-space:pre-wrap;font-size:13px"><b style=\'font-size:16px\'>⚠ Unhandled Promise Rejection</b>\n\n' + (e.reason && e.reason.stack ? e.reason.stack : String(e.reason)) + '</div>';
+      });
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

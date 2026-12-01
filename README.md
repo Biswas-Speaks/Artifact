@@ -1,168 +1,305 @@
-# Biswa Artifacts ✦
+# Biswa Artifacts
 
-**Create · Publish · Share · Inspire**
+A workspace for creating and publishing HTML/CSS/JavaScript artifacts, managing
+notes and diagrams, storing files and images, and using your own AI provider keys.
 
-An all-in-one developer workspace for creating, managing, publishing, and sharing digital artifacts — interactive websites, documents, presentations, code snippets, files, and images.
-
-## Quick Start
-
-```bash
-npm install
-cp .env.example .env   # fill in your secrets
-npm start
-```
-
-Or with Docker:
-
-```bash
-docker compose up -d
-```
-
-## Environment Variables
-
-Copy `.env.example` to `.env` and fill in every value before starting.
-
-### Core
-
-| Variable | Description |
-|---|---|
-| `DATABASE_URL` | Neon PostgreSQL connection string |
-| `JWT_SECRET` | Random 32+ char secret (`openssl rand -hex 32`) |
-| `SITE_URL` | Full public URL, e.g. `https://biswa.io` |
-| `BASE_DOMAIN` | Root domain without protocol, e.g. `biswa.io` |
-| `GMAIL_USER` | Gmail address for sending emails |
-| `GMAIL_APP_PASSWORD` | Gmail App Password (16 chars, no spaces) |
-| `R2_ACCOUNT_ID` | Cloudflare account ID |
-| `R2_ACCESS_KEY_ID` | R2 API token access key |
-| `R2_SECRET_ACCESS_KEY` | R2 API token secret |
-| `R2_BUCKET` | R2 bucket name |
-| `R2_PUBLIC_URL` | Optional permanent public URL for R2 |
-| `CLOUDINARY_CLOUD_NAME` | Cloudinary cloud name |
-| `CLOUDINARY_API_KEY` | Cloudinary API key |
-| `CLOUDINARY_API_SECRET` | Cloudinary API secret |
-
-### Optional / quota overrides
-
-| Variable | Default | Description |
-|---|---|---|
-| `ADMIN_EMAIL` | — | Email that is auto-promoted to admin on login |
-| `APPROVAL_MODE` | `auto` | `auto` or `manual` — see First-publish approval below |
-| `TURNSTILE_SITE_KEY` | — | Cloudflare Turnstile public key (report form) |
-| `TURNSTILE_SECRET` | — | Cloudflare Turnstile secret key (server-side only) |
-| `IP_SALT` | falls back to `JWT_SECRET` | HMAC salt for hashing reporter IPs |
-| `MAX_PUBLISHED_PER_USER` | `3` | Published artifact quota per user |
-| `MAX_ARTIFACTS_PER_USER` | `100` | Total artifact quota per user |
-| `MAX_ARTIFACT_BYTES` | `512000` | Max size of one artifact (bytes) |
-| `MAX_STORAGE_PER_USER_MB` | `100` | R2 storage quota per user (MB) |
-| `MAX_IMAGES_PER_USER` | `50` | Cloudinary image quota per user |
-| `MAX_IMAGE_BYTES` | `10485760` | Max single image upload size (bytes) |
+**Development status — 2026-12-01:** backend checks, 36 unit/regression tests,
+15 end-to-end API scenarios against a real PostgreSQL 16 database (also run in
+CI), TypeScript checking and the production build all pass; key UI flows were
+checked in headless Chromium. What remains needs real credentials or the real
+domain: email, R2, Cloudinary, Razorpay, AI providers, a real ChatGPT/Claude
+client, wildcard TLS — and the original `KEY_ENCRYPTION_SECRET` must be restored.
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) and [task.md](task.md).
 
 ## Features
 
-| Feature | Details |
+| Area | Features and current limits |
 |---|---|
-| **Auth** | Public signup with email verification; login, logout, password reset via Gmail |
-| **Artifact Studio** | HTML/CSS/JS editor with syntax highlighting (VS Code theme), live preview, multipage |
-| **Code Editor** | CodeMirror-powered — syntax colors for HTML/CSS/JS, bracket matching, autocomplete, scrollable |
-| **Draft / Live copy** | Autosave only touches the draft; "Publish update" pushes draft → live |
-| **Version history** | Last 5 live snapshots; restore any version into the draft |
-| **Publishing** | One-click subdomain publishing (`name.biswa.io`), optional password protection |
-| **File Storage** | Cloudflare R2 — drag-and-drop, presigned uploads with real-time progress bar, shareable links |
-| **Upload reliability** | Two-phase upload: DB record only confirmed after browser PUT succeeds — no dangling/broken links |
-| **Image CDN** | Cloudinary — upload with progress, rename, copy optimised URL |
-| **Abuse reports** | Unobtrusive "Report this page" link on every published artifact; Turnstile protection |
-| **Admin panel** | Pending approvals, Reports, All Artifacts, Users tabs |
-| **Quotas** | All configurable via `.env`; shown as a usage meter in Studio |
-| **Security headers** | `X-Content-Type-Options`, `Referrer-Policy`, `CSP` on all responses |
+| Accounts | Email/password signup and login, email verification, password reset through Gmail, username changes, and active/banned-account checks on protected requests. |
+| Artifact Studio | CodeMirror HTML/CSS/JavaScript editing, multiple HTML pages, live preview and starter templates. Autosave (1.5 s after typing), a saved/unsaved indicator, a persistent save-error banner with retry, and an unsaved-changes warning. Publishing, AI generation and version restore always save pending edits first and stop if the save fails. |
+| Drafts and publication | Separate draft/live content, publish updates, unpublish, custom artifact subdomains such as `demo.biswa.io`, and plan-controlled password sharing. Verified email is required for publication. |
+| Version history | Up to 30 artifact snapshots, source labels for manual/AI/rollback changes, and restoration. Concurrent restore/access-change handling still needs review. |
+| Collaboration | Owner/editor/viewer roles, shared artifact listing, invitations, collaborator removal, comments and replies, and ownership transfer with recipient quota checks. Some concurrent permission-change cases remain open. |
+| Notes | One workspace per user, notebook creation/editing/deletion, search, autosave, private drafts, explicit public snapshots and revision conflict detection. **Markdown** with a Write/Preview editor; public pages use the same XSS-safe renderer (`shared/markdown.mjs`) under a script-free CSP. |
+| Workspace URLs | Random color/animal/suffix workspace names, renameable display names and URL slugs, notebook slugs, and `https://workspacename.biswa.io/notebookname` links. Workspace roots list public notebooks only. |
+| AFFiNE | Embedded AFFiNE (BlockSuite 0.19) rich editor in Notes — headings, lists, to-dos, quotes, code, links — lazy-loaded, light/dark aware. Notebooks stay stored as Markdown, so the API, MCP tools and public pages work with either editor. Page mode only: no whiteboard, attachments or real-time co-editing. See [docs/NOTES.md](docs/NOTES.md). |
+| Diagrams | Saved diagram create/read/update/delete flows, plan-based diagram limits, and configurable watermark behavior. |
+| File storage | Cloudflare R2 presigned uploads, pending/ready states, server-side object confirmation, quota reservations, downloads and deletion. Durable cleanup jobs retry remote deletion. |
+| Image storage | Cloudinary uploads, count/byte limits, quota reservations, metadata rename and deletion with queued remote cleanup. |
+| Secret Keeper | Encrypted per-user secrets (AES-256-GCM) with names/notes, validated names/values/notes, partial updates, note clearing and a 500-secret cap. |
+| BYOK AI generation | Gemini and OpenAI generation with encrypted provider keys, provider settings, chat history, generation limits, draft conflict checks and undo to the pre-generation snapshot. This is separate from external AI clients accessing Biswa. |
+| ChatGPT access | OpenAPI schema for custom GPT Actions with either a personal API key or **OAuth 2.0 per-user sign-in** (consent screen, PKCE, rotating refresh tokens). Tested end-to-end; a real GPT connection must be tried once on the deployed domain. |
+| Claude access | Local MCP stdio adapter exposing artifact and notebook operations through the same scoped API. Actual Claude client compatibility remains unverified. |
+| API token management | Named tokens, one-time plaintext display, hashed storage, scopes, expiry, revocation and per-user request limits; the active-token count is a plan rule. OAuth connections appear as revocable "OAuth: …" tokens. |
+| Public library | Published library entries with preview and detail views; administrator create/edit/delete, drafts, publication and pagination. |
+| Plans and billing | Free plan plus seven 30-day paid plans (see below), Razorpay checkout, captured-payment verification, signed webhook activation, pending-order recovery and administrator plan grants/revocation. No automatic renewal. |
+| Plan rules | Quotas and per-feature rules (artifact size, collaborators, notebooks, API tokens, daily AI generations, password sharing, watermark) resolved in one place and enforced server-side. Usage gauges in the studio sidebar. |
+| Moderation and administration | First-publish approval mode, abuse reports, report-based suspension, artifact/user management, bans, quotas, library management and watermark controls. Admin moderation quota locking remains open. |
+| Bot protection | Configurable Cloudflare Turnstile on signup/report flows, with server-side challenge verification. Configure both keys together. |
+| Public UI | Studio navigation, landing page, pricing, library, and social links. Browser/accessibility verification is still pending. |
 
-## How to make yourself admin
+## Plans and rules
 
-Set `ADMIN_EMAIL` in `.env` to your email address before (or after) creating your account:
+Every limit is defined in `server/config.js` (one table row per paid plan) and
+resolved by `server/entitlements.js`. The Free plan comes from the environment
+quotas below. **A paid plan is never below the Free plan** for any limit, and
+the pricing API (`/api/subscriptions/plans`) shows those effective values.
+Explicit administrator overrides (including 0) win over everything.
 
-```dotenv
-ADMIN_EMAIL=you@example.com
+| Plan | Price / 30 days | Artifacts | Live sites | Diagrams | Images | Image MB | File MB | Max artifact | Collaborators | Notebooks | API tokens | AI / day |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Free | ₹0 | env | env | env | env | env | env | env | 2 | env | 3 | 25 |
+| Nano | ₹19 | 2 | 2 | 1 | 100 | 250 | 250 | 1 MB | 3 | 200 | 5 | 100 |
+| Mini Creator | ₹39 | 5 | 5 | 2 | 250 | 500 | 500 | 1.5 MB | 5 | 300 | 10 | 150 |
+| Creator | ₹79 | 12 | 12 | 5 | 500 | 1 GB | 1 GB | 2 MB | 10 | 500 | 20 | 250 |
+| Creator Plus | ₹129 | 25 | 25 | 10 | 1,000 | 3 GB | 3 GB | 3 MB | 15 | 1,000 | 20 | 400 |
+| Professional | ₹199 | 50 | 50 | 20 | 2,500 | 5 GB | 10 GB | 5 MB | 25 | 2,000 | 20 | 600 |
+| Studio | ₹349 | 100 | 100 | 50 | 5,000 | 10 GB | 25 GB | 8 MB | 50 | 5,000 | 20 | 1,000 |
+| Business | ₹699 | 250 | 250 | 100 | 10,000 | 25 GB | 50 GB | 10 MB | 100 | 10,000 | 20 | 2,000 |
+
+Feature rules: password-protected sharing and watermark-free diagrams are paid
+only. Live sites count published artifacts plus first publishes awaiting review
+and can never exceed the artifact limit. Daily AI generations are counted in the
+database over a rolling 24 hours (a 15-per-10-minute burst limit also applies).
+Buying a plan replaces the current one immediately; expiry keeps content but
+blocks new work beyond Free limits.
+
+Administrators can override artifacts, live sites, diagrams, images, image MB
+and file MB per user from the Admin page (blank = plan default).
+
+## Notes and workspace names
+
+Create a workspace from **Studio → Notes**. Its generated name resembles
+`blue-jackal-a1b2c3`; change its name or URL slug through workspace settings.
+Change your account username separately in account settings.
+
+A notebook named `project-notes` can be published at:
+
+```text
+https://blue-jackal-a1b2c3.biswa.io/project-notes
 ```
 
-Then restart the server. The next time you log in with that email, your account is automatically promoted to admin. You can also set it while the server is running — the promotion happens on every login.
+Notes are written in Markdown and begin private. Publishing copies the saved title/text into a public snapshot;
+later draft edits remain private until Publish update. Unpublish removes public
+access while preserving the draft. Revision checks reject conflicting saves.
+Private notebook paths redirect to the main application for login and owner access.
 
-The hardcoded bootstrap admin (`biswas` / `Biswas@2026`) is always seeded on first run as a fallback. Change the password after first login.
+Renaming a workspace changes all its notebook URLs; old URLs do not redirect.
+Notebook deletion is permanent and notebook history is not implemented. Notes do
+not yet support attachments or collaborators. Read
+[Notes documentation](docs/NOTES.md) for behavior, schema and the AFFiNE plan.
 
-## Cloudflare Turnstile setup
+## ChatGPT, Claude and API access
 
-Turnstile protects the "Report this page" form from bots. It is optional — without it, the form falls back to IP-rate-limiting (5 reports per IP per hour).
+Sign in to Biswa, open **Settings → AI and API access**, and create a dedicated
+token with the scopes your client needs:
 
-1. Go to [dash.cloudflare.com](https://dash.cloudflare.com) → **Turnstile** → **Add widget**.
-2. Widget type: **Managed** (invisible for legitimate users).
-3. Add your domain (e.g. `biswa.io`) to the allowed list.
-4. Copy the **Site Key** into `TURNSTILE_SITE_KEY` and the **Secret Key** into `TURNSTILE_SECRET`.
-5. Restart the server.
+- `artifacts:read`, `artifacts:write`, `artifacts:publish`.
+- `notes:read`, `notes:write`, `notes:publish`.
 
-## First-publish approval
+Tokens retain account, ownership, role, quota and email-verification restrictions.
+They cannot access account settings, billing, administration, stored secrets,
+provider keys or token management. UI-issued tokens expire after 90 days; the API
+supports 1–365 days; the number of active tokens is a plan rule (Free: 3).
 
-Set `APPROVAL_MODE=manual` to hold every user's **first** publish for admin review:
+Use `/api/openapi.json` for ChatGPT Actions, authenticated with a token or —
+for GPTs other people use — OAuth sign-in (register the client in
+`OAUTH_CLIENTS`). For an MCP-capable Claude client, configure
+`node /absolute/path/Biswa-Artifact/scripts/mcp-server.js` with private
+`BISWA_API_URL` and `BISWA_API_TOKEN` environment variables (stdio adapter).
 
-- The artifact is **not** served at its subdomain until approved (a "under review" page is shown).
-- It does **not** appear in the public gallery.
-- You will receive an email and see the artifact in **Admin → Pending approvals**.
-- After you approve, the user is marked **trusted** and all future publishes go live immediately.
-- `APPROVAL_MODE=auto` (the default) skips approval entirely.
+See [AI integration documentation](docs/AI-INTEGRATION.md) for full setup,
+configuration examples, API workflows, scopes, errors and remaining verification.
 
-## Project Structure
+## Local setup
 
-```
-Biswa-Artifact/
-├── public/dist/     # Built React SPA (served by Express)
-├── server/
-│   ├── index.js     # Entry point — validates env, seeds DB, starts server
-│   ├── app.js       # Express app factory — routing order + /verify route
-│   ├── api.js       # REST API router (/api/*)
-│   ├── db.js        # PostgreSQL pool + idempotent schema migrations
-│   ├── sites.js     # Subdomain middleware — serves live copy only
-│   ├── config.js    # Centralised config from environment variables
-│   ├── mail.js      # Gmail SMTP via Nodemailer
-│   ├── names.js     # Subdomain validation + reserved list
-│   ├── profanity.js # Basic profanity blocklist
-│   └── templates.js # Default HTML/CSS/JS for new artifacts
-├── frontend/        # React + TanStack Router + Vite source
-├── deploy/
-│   ├── Caddyfile    # Reverse proxy + wildcard TLS config
-│   ├── setup.sh     # Server provisioning script
-│   └── r2-cors.json # Cloudflare R2 CORS policy
-├── .env.example     # Environment variable template
-├── Dockerfile
-└── docker-compose.yml
-```
-
-See [ARCHITECTURE.md](ARCHITECTURE.md) for a deeper technical overview.
-
-## Deploy
-
-See `deploy/` for Caddyfile and server setup script.
-
-The app runs on port 3000. Put Caddy in front for TLS and wildcard subdomain routing.
-
-## Upgrading an existing deployment
+Use Node.js 20 (the CI version), npm and a PostgreSQL database. Install dependencies
+in both the backend and frontend directories:
 
 ```bash
-# 1. Pull the latest code
-git pull
-
-# 2. Copy any new variables from .env.example into your live .env
-nano .env
-
-# 3. Rebuild the frontend
-cd frontend && npm install && npm run build && cd ..
-
-# 4. Restart the server — db.js runs idempotent migrations automatically
-sudo systemctl restart biswa-artifacts
+npm ci
+npm --prefix frontend ci --include=dev
+cp .env.example .env
 ```
 
-The migrations in `server/db.js init()` are fully idempotent (`ADD COLUMN IF NOT EXISTS`, `CREATE TABLE IF NOT EXISTS`). They will:
-- Add `email_verified`, `trusted`, `banned`, `is_admin` columns to `users`
-- Add `review_status`, `live_pages`, `live_css`, `live_js`, `draft_hash`, `live_hash`, `published_at` columns to `artifacts`
-- Add `confirmed` column to `files` (two-phase upload reliability)
-- Create `email_tokens`, `artifact_versions`, `reports` tables
-- Backfill `live_pages/css/js` from current `pages/css/js` for all already-published artifacts
-- Set `review_status = 'approved'` for all existing published artifacts
+For a **new installation**, generate independent secrets and put them in `.env`:
 
-No data is deleted.
+```bash
+openssl rand -hex 32     # JWT_SECRET
+openssl rand -base64 32  # KEY_ENCRYPTION_SECRET
+```
+
+For an existing installation, restore its original encryption secret. Replacing it
+makes existing encrypted provider keys and stored secrets unreadable. Never commit
+credentials. The current local checkout lacks this key, so application startup and
+live migrations have not been verified.
+
+Configure `DATABASE_URL` and the required services. For plain HTTP development,
+override the production settings copied from `.env.example`:
+
+```dotenv
+NODE_ENV=development
+SITE_URL=http://localhost:3000
+BASE_DOMAIN=localhost
+PUBLIC_PROTO=http
+PUBLIC_PORT=3000
+COOKIE_SECURE=false
+```
+
+Build and start:
+
+```bash
+npm --prefix frontend run build
+npm start
+```
+
+Express serves the built application from `public/dist`. `npm run dev` watches
+backend changes; rebuild the frontend after frontend edits. Startup runs database
+initialization/migrations, so use a disposable development database first.
+Subdomain testing also requires host resolution and routing to this server.
+
+## Configuration
+
+Use [.env.example](.env.example) as the template. Configure credentials for each
+service you enable; optional provider credentials are not all required for basic
+artifact editing.
+
+| Variables | Purpose |
+|---|---|
+| `DATABASE_URL` | PostgreSQL connection string; the example uses Neon with SSL. |
+| `JWT_SECRET`, `KEY_ENCRYPTION_SECRET` | Session signing and a base64-encoded 32-byte AES-256-GCM encryption key. Preserve both across upgrades, especially the encryption key. |
+| `NODE_ENV`, `PORT`, `COOKIE_SECURE` | Runtime mode, listening port (3000 fallback) and secure-cookie behavior. |
+| `SITE_URL`, `BASE_DOMAIN`, `PUBLIC_PROTO`, `PUBLIC_PORT` | Main application origin and public artifact/notebook URL construction. |
+| `GMAIL_USER`, `GMAIL_APP_PASSWORD` | Email verification and password reset delivery. |
+| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | Cloudflare R2 storage. |
+| `R2_PUBLIC_URL` | Optional permanent public file origin; otherwise downloads use signed links. |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Cloudinary image storage. |
+| `ADMIN_EMAIL` | Matching accounts are promoted on login only after email verification. |
+| `APPROVAL_MODE` | `auto` (fallback) or `manual` first-publish moderation. |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET` | Public widget key and server-side verification secret; configure together. |
+| `IP_SALT` | Report IP hashing salt; falls back to `JWT_SECRET`. |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Checkout/API credentials and separate signed webhook secret (`WEBHOOK_SECRET` is accepted for older `.env` files). |
+| `WATERMARK_TEXT`, `WATERMARK_FORCE` | Diagram watermark text (`biswa.io`) and whether to apply to paid users too. |
+| `AI_RATE_WINDOW_MIN`, `AI_RATE_LIMIT` | AI burst limit: 15 requests per 10-minute window by fallback. Daily limits are the plan's `aiPerDay` rule. |
+| `FREE_COLLABORATORS`, `FREE_API_TOKENS`, `FREE_AI_PER_DAY` | Free-plan rules (fallbacks 2, 3 and 25). |
+| `DB_POOL_MAX`, `DB_SSL_REJECT_UNAUTHORIZED` | Pool size (10) and strict TLS certificate checking for the database (off). |
+
+Quota fallbacks below come from `server/config.js`. The sample environment
+intentionally sets larger artifact/image counts; copying it changes those limits.
+
+| Variable | Code fallback | Sample environment |
+|---|---:|---:|
+| `MAX_ARTIFACTS_PER_USER` | 1 | 20 |
+| `MAX_PUBLISHED_PER_USER` | 3 | 3 |
+| `MAX_ARTIFACT_BYTES` | 512000 | 512000 |
+| `MAX_IMAGES_PER_USER` | 10 | 50 |
+| `MAX_IMAGE_BYTES` | 10485760 | 10485760 |
+| `MAX_IMAGE_STORAGE_MB` | 10 | 10 |
+| `MAX_FILE_STORAGE_MB` | 20 | 20 |
+| `FREE_TIER_DIAGRAMS` | 1 | 1 |
+| `MAX_NOTEBOOKS_PER_USER` | 100 | 100 |
+| `MAX_NOTEBOOK_BYTES` | 1000000 | 1000000 |
+
+These variables define the **Free plan**. Paid plans use the table in
+[Plans and rules](#plans-and-rules) but never fall below these values, so a
+generous free tier automatically lifts small paid plans too. `MAX_STORAGE_PER_USER_MB`
+is no longer used. Expiry does not delete stored content or unpublish existing artifacts.
+
+## Payments and recovery
+
+Checkout purchases a fixed-duration plan, without recurring billing. Configure
+Razorpay auto-capture and send `payment.captured` webhooks to:
+
+```text
+POST https://YOUR-DOMAIN/api/subscriptions/webhook
+```
+
+Set the matching `RAZORPAY_WEBHOOK_SECRET`. The route verifies the signature against
+the raw request body. Activation checks captured status and the stored order,
+payment, amount and currency; replay does not extend or reactivate access. The
+pricing page also exposes pending-order recovery through the reconciliation API.
+Live checkout, webhook delivery and recovery still require staging verification.
+
+## Project structure
+
+```text
+frontend/src/
+  routes/              React/TanStack Router pages
+  components/          Editor, collaboration, notes settings and shared UI
+  hooks/               Frontend behavior including Turnstile
+  lib/                 Shared client helpers
+public/dist/           Generated frontend build served by Express
+server/
+  index.js             Startup, validation, database initialization, cleanup timer
+  app.js               Express application and public/API routing
+  api.js               Main API registration and artifact/account/admin routes
+  routes/              Notes, tokens, AI, collaboration, library, secrets, storage
+  services/            Access rules, quotas, payments, cleanup helpers, API schema
+  middleware/          Authentication and transactional writes
+  ai/                  Provider generation and encryption
+  db.js                PostgreSQL access and additive schema initialization
+  config.js            Configuration and plan catalog
+  diagrams.js          Diagram API
+  subscriptions.js     Checkout, recovery and subscription API
+  sites.js             Published artifact hosting
+scripts/               Syntax checks and local MCP adapter
+test/                  Mocked database/provider and HTTP regression tests
+docs/                  Notes, AI integration and deployment runbook
+shared/                Markdown renderer shared by frontend and server
+deploy/                Caddy, provisioning and R2 CORS configuration
+.github/workflows/     Automated verification
+```
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for additional system context; the latest
+implementation status and outstanding corrections are tracked in [task.md](task.md).
+
+## Verification
+
+```bash
+npm run check        # syntax, unit/regression tests, TypeScript, production build
+```
+
+End-to-end API tests run against a **running server and a disposable database**
+(the database name must contain `test` or `verify`):
+
+```bash
+E2E_BASE_URL=http://localhost:3901 \
+E2E_DATABASE_URL='postgresql://user:pass@127.0.0.1:5433/biswa_verify?sslmode=disable' \
+npm run test:e2e
+```
+
+They cover quotas and plan rules, publishing and subdomain hosting, password
+gates, CSRF blocking, collaboration permissions, Markdown notebooks, API token
+scopes and revocation, Secret Keeper validation, email-change re-verification,
+session revocation on password change and admin moderation. CI runs both
+suites (with a PostgreSQL service) on every push.
+
+Not covered by automated tests: real email delivery, R2/Cloudinary uploads,
+Razorpay checkout/webhooks, AI providers and real ChatGPT/Claude clients.
+
+## Deployment and upgrades
+
+Use [deploy/setup.sh](deploy/setup.sh), [deploy/Caddyfile](deploy/Caddyfile) or the
+Docker configuration as deployment starting points. Wildcard DNS and TLS must
+route both artifact and notebook subdomains to the application.
+
+Before upgrading, back up the database and preserve the existing `.env` secrets.
+Review schema changes and rehearse them on staging. Install with `npm ci`, install
+frontend dependencies, run `npm run check`, then restart through your deployment's
+service manager. Startup applies schema initialization; it refuses incompatible
+legacy schemas rather than dropping tables. No automatic approval of pending
+artifacts occurs at startup.
+
+New schema definitions include notebook workspaces, notebooks, API tokens, upload
+reservations and durable storage cleanup jobs. These have not been applied to a
+live database during this implementation. Existing accounts/passwords should be
+preserved; new installations sign up normally and use verified `ADMIN_EMAIL`
+promotion. Startup does not create a fixed-password administrator.
+
+## Remaining work
+
+Code work is complete. Before production: restore the original
+`KEY_ENCRYPTION_SECRET`, then run the staging checks in
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) with real credentials (email, R2,
+Cloudinary, Razorpay, AI providers, a real ChatGPT GPT and Claude client,
+wildcard DNS/TLS). Details and evidence are in [task.md](task.md).
