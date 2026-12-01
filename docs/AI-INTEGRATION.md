@@ -1,8 +1,12 @@
 # ChatGPT, Claude and API access
 
-Status: scoped API tokens, OAuth 2.0 sign-in for hosted clients, an OpenAPI
-schema and an MCP stdio bridge are implemented and tested end-to-end against
-PostgreSQL. Connections from a real ChatGPT GPT and a real Claude client still
+Status: scoped API tokens, OAuth 2.1 sign-in (with dynamic client
+registration), a **hosted MCP server at `/mcp`** for Claude and ChatGPT
+connectors, an OpenAPI schema and an MCP stdio bridge are implemented and
+tested end-to-end against PostgreSQL. For the complete reference (tools,
+scopes, AI instructions, isolation model) see [DEVELOPERS.md](DEVELOPERS.md).
+Simplest path for users: Settings → Connect Claude & ChatGPT → paste the MCP
+URL into the assistant. Connections from a real ChatGPT GPT and a real Claude client still
 need to be tried once on the deployed domain.
 
 ## Authentication

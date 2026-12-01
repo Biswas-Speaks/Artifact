@@ -143,9 +143,10 @@ test('Markdown renderer escapes HTML and only links to safe URLs', async () => {
 // ── MCP adapter ─────────────────────────────────────────────────────────────
 
 test('MCP adapter initialises, lists tools and validates calls before any network I/O', async () => {
-  const init = await handle({ method: 'initialize' });
+  const tokenEnv = { BISWA_API_TOKEN: 'biswa_' + 'c'.repeat(64), BISWA_CREDENTIALS_FILE: '/nonexistent/biswa-test.json' };
+  const init = await handle({ method: 'initialize' }, tokenEnv);
   assert.equal(init.protocolVersion, '2025-06-18');
-  const { tools } = await handle({ method: 'tools/list' });
+  const { tools } = await handle({ method: 'tools/list' }, tokenEnv);
   assert.ok(tools.length > 0 && tools.every(t => t.name && t.inputSchema && !t.path && !t.method));
   await assert.rejects(handle({ method: 'resources/list' }), /Method not found/);
   await assert.rejects(handle({ method: 'tools/call', params: { name: 'nope' } }), /Unknown tool/);
@@ -163,7 +164,7 @@ test('MCP adapter initialises, lists tools and validates calls before any networ
 });
 
 test('MCP adapter sends the bearer token to the configured origin only', async () => {
-  const { tools } = await handle({ method: 'tools/list' });
+  const { tools } = await handle({ method: 'tools/list' }, { BISWA_API_TOKEN: 'biswa_' + 'd'.repeat(64) });
   const list = tools.find(t => !t.inputSchema.required.length);
   let seen;
   const fetcher = async (url, init) => { seen = { url: String(url), auth: init.headers.Authorization, redirect: init.redirect }; return { ok: true, json: async () => ({ items: [] }) }; };
@@ -200,7 +201,7 @@ test('OAuth client registration is validated and scopes are restricted', () => {
   assert.throws(() => loadClients('{'), /JSON array/);
   assert.throws(() => loadClients(JSON.stringify([{ id: 'a1', secret: 'short', redirect_uris: ['https://x.test/cb'] }])), /secret/);
   assert.throws(() => loadClients(JSON.stringify([{ id: 'a1', secret: 'x'.repeat(32), redirect_uris: ['http://evil.test/cb'] }])), /https/);
-  assert.deepEqual(parseScopes(''), ['artifacts:read', 'notes:read']);
+  assert.deepEqual(parseScopes(''), ['artifacts:read', 'artifacts:write', 'notes:read', 'notes:write', 'diagrams:read', 'diagrams:write']);
   assert.deepEqual(parseScopes('notes:read notes:write'), ['notes:read', 'notes:write']);
   assert.throws(() => parseScopes('admin'), /invalid_scope/);
 });
@@ -211,4 +212,110 @@ test('OAuth metadata and token endpoint reject unauthenticated clients', async (
   const token = await inject(app, { path: '/oauth/token', method: 'POST', body: { grant_type: 'authorization_code', code: 'x', client_id: 'nope', client_secret: 'y' } });
   assert.equal(token.status, 401);
   assert.equal(token.body.error, 'invalid_client');
+});
+
+// ── Hosted MCP server ───────────────────────────────────────────────────────
+
+test('every token-reachable endpoint is a documented tool with exactly one scope', () => {
+  const { tools, SCOPES, scopeFor } = require('../server/services/integration-schema');
+  const id = '22222222-2222-4222-8222-222222222222';
+  for (const t of tools) {
+    assert.ok(SCOPES[t.scope], `${t.name} has unknown scope ${t.scope}`);
+    assert.equal(scopeFor(t.method, t.path.replace('{id}', id)), t.scope, t.name);
+  }
+  for (const [m, p] of [['GET', '/api/secrets'], ['GET', '/api/connections'], ['GET', '/api/tokens'], ['GET', '/api/diagrams/quota'],
+    ['GET', `/api/artifacts/${id}/versions`], ['POST', `/api/artifacts/${id}/ai`], ['POST', `/api/artifacts/${id}/transfer`],
+    ['GET', '/api/admin/users'], ['GET', '/api/subscriptions/current'], ['GET', `/api/artifacts/${id}/../../secrets`]]) {
+    assert.equal(requiredScope(m, p), null, `${m} ${p} must not be reachable with a token`);
+  }
+});
+
+test('MCP: protocol negotiation, scope-filtered tools and argument validation', async () => {
+  const { handleMessage, validateArgs } = require('../server/routes/mcp');
+  const { tools } = require('../server/services/integration-schema');
+  const auth = { userId: 'u', scopes: ['notes:read', 'notes:write'], token: 'biswa_' + 'a'.repeat(64) };
+  const init = await handleMessage(app, auth, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05' } });
+  assert.equal(init.result.protocolVersion, '2024-11-05');
+  const future = await handleMessage(app, auth, { jsonrpc: '2.0', id: 2, method: 'initialize', params: { protocolVersion: '2099-01-01' } });
+  assert.equal(future.result.protocolVersion, '2025-06-18');
+  assert.equal(await handleMessage(app, auth, { jsonrpc: '2.0', method: 'notifications/initialized' }), null);
+  const listed = (await handleMessage(app, auth, { jsonrpc: '2.0', id: 3, method: 'tools/list' })).result.tools.map(t => t.name);
+  assert.ok(listed.includes('update_notebook') && !listed.some(n => /artifact|diagram/.test(n)));
+  const denied = (await handleMessage(app, auth, { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'list_artifacts', arguments: {} } })).result;
+  assert.equal(denied.isError, true);
+  assert.match(denied.content[0].text, /artifacts:read/);
+  assert.equal((await handleMessage(app, auth, { jsonrpc: '2.0', id: 5, method: 'nope' })).error.code, -32601);
+  const get = tools.find(t => t.name === 'get_notebook');
+  assert.match(validateArgs(get, { id: '../../secrets' }), /UUID/);
+  assert.match(validateArgs(get, {}), /Missing/);
+  assert.match(validateArgs(get, { id: '22222222-2222-4222-8222-222222222222', extra: 1 }), /Unknown/);
+  assert.equal(validateArgs(get, { id: '22222222-2222-4222-8222-222222222222' }), null);
+});
+
+test('MCP endpoint requires a bearer token and advertises OAuth discovery', async () => {
+  const res = await inject(app, { path: '/mcp', method: 'POST', body: { jsonrpc: '2.0', id: 1, method: 'initialize' } });
+  assert.equal(res.status, 401);
+  assert.match(res.headers['www-authenticate'], /resource_metadata="https:\/\/biswa\.example\/\.well-known\/oauth-protected-resource\/mcp"/);
+  const prm = await inject(app, { path: '/.well-known/oauth-protected-resource/mcp' });
+  assert.equal(prm.body.resource, 'https://biswa.example/mcp');
+  assert.equal((await inject(app, { path: '/mcp' })).status, 405);
+});
+
+test('stdio adapter: sign-in link, automatic token capture, then full tool list', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const { handle: h, state } = require('../scripts/mcp-server');
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'biswa-cred-')), 'credentials.json');
+  const env = { BISWA_API_URL: 'https://biswa.example', BISWA_CREDENTIALS_FILE: file };
+  let polls = 0;
+  const fetcher = async (url, init) => {
+    const u = String(url), body = new URLSearchParams(init.body);
+    if (u.endsWith('/oauth/device_authorization')) {
+      assert.equal(body.get('client_id'), 'biswa-cli');
+      return { status: 200, json: async () => ({ device_code: 'biswad_' + 'e'.repeat(64), user_code: 'ABCD-EFGH',
+        verification_uri_complete: 'https://biswa.example/device?code=ABCD-EFGH', interval: 0.01, expires_in: 5 }) };
+    }
+    if (u.endsWith('/oauth/token')) {
+      polls++;
+      return polls < 2 ? { status: 400, json: async () => ({ error: 'authorization_pending' }) }
+        : { status: 200, json: async () => ({ access_token: 'biswa_' + 'f'.repeat(64), refresh_token: 'biswar_' + 'f'.repeat(64), expires_in: 2592000, scope: 'notes:read' }) };
+    }
+    throw new Error('unexpected ' + u);
+  };
+  const notifications = [];
+  state.notify = m => notifications.push(m);
+  const before = (await h({ method: 'tools/list' }, env, fetcher)).tools.map(t => t.name);
+  assert.deepEqual(before, ['sign_in', 'check_sign_in'], 'only sign-in tools before connecting');
+  const blocked = await h({ method: 'tools/call', params: { name: 'list_notebooks', arguments: {} } }, env, fetcher);
+  assert.match(blocked.content[0].text, /sign_in/);
+  const link = await h({ method: 'tools/call', params: { name: 'sign_in', arguments: {} } }, env, fetcher);
+  assert.match(link.content[0].text, /https:\/\/biswa\.example\/device\?code=ABCD-EFGH/);
+  for (let i = 0; i < 100 && !notifications.length; i++) await new Promise(r => setTimeout(r, 20));
+  assert.equal(notifications[0]?.method, 'notifications/tools/list_changed', 'client is told the tool list changed');
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(saved.access_token, 'biswa_' + 'f'.repeat(64));
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600, 'credentials are private to the user');
+  const after = (await h({ method: 'tools/list' }, env, fetcher)).tools.map(t => t.name);
+  assert.ok(after.includes('create_diagram') && !after.includes('sign_in'));
+});
+
+test('diagram schema: validates shapes/icons/links, converts old diagrams, precise errors', () => {
+  const { normalizeDiagram } = require('../server/services/diagram-schema');
+  const ok = normalizeDiagram({ nodes: [{ id: 'a', shape: 'icon', icon: 'router', label: 'R', x: 0, y: 0 }, { id: 'b', label: 'B', x: 200, y: 0 }],
+    edges: [{ id: 'e', from: 'a', to: 'b', label: '1 Gbps' }] });
+  assert.equal(ok.version, 2);
+  assert.equal(ok.nodes[1].shape, 'rounded');
+  assert.equal(ok.edges[0].routing, 'orthogonal');
+  const legacy = normalizeDiagram({ nodes: [{ id: 'c', icon: '📷', label: 'Cam', kind: 'CCTV', x: 1, y: 2 }, { id: 'n', icon: '🗄️', label: 'NVR' }],
+    edges: [{ id: 'l', s: 'c', t: 'n', bw: '100 Mbps' }] });
+  assert.deepEqual(legacy.nodes.map(n => n.icon), ['camera', 'recorder']);
+  assert.equal(legacy.edges[0].label, '100 Mbps');
+  for (const [bad, msg] of [
+    [{ nodes: [{ id: 'a', shape: 'icon', icon: 'toaster' }] }, /nodes\[0\]\.icon must be one of: .*router/],
+    [{ nodes: [{ id: 'a', shape: 'blob' }] }, /nodes\[0\]\.shape must be one of/],
+    [{ nodes: [{ id: 'a' }], edges: [{ id: 'e', from: 'a', to: 'missing' }] }, /edges\[0\]\.to must be the id of a node/],
+    [{ nodes: [{ id: 'a', fill: 'red' }] }, /hex colour/],
+    [{ nodes: [{ id: 'a' }, { id: 'a' }] }, /duplicated/],
+    [{ nodes: [{ id: 'a', meta: { url: 'javascript:alert(1)' } }] }, /http/],
+  ]) assert.throws(() => normalizeDiagram(bad), msg);
 });

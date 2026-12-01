@@ -76,6 +76,18 @@ then restart `node server/index.js` under your process manager.
 - Request a password reset to confirm Gmail delivery.
 - Razorpay: a test-mode purchase, then confirm the webhook delivery shows 200.
 
+## Optional: example Library content
+
+After the first admin account exists:
+
+```bash
+npm run seed:library -- --owner <admin-username> --draft   # review in Admin → Library, then publish
+```
+
+It adds five knowledge-base posts and publishes the `sheet-form` demo artifact
+(skipped if that subdomain is taken). Run it with the production environment
+loaded so it writes to the right database.
+
 ## Rollback
 
 All schema changes are additive, so the previous build runs against the new

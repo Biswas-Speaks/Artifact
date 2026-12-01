@@ -1,4 +1,5 @@
 import { ApiTokens } from '@/components/ApiTokens';
+import { AiConnections } from '@/components/AiConnections';
 import { UsernameSettings } from '@/components/UsernameSettings';
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -314,6 +315,7 @@ function SettingsPage() {
 
       {/* ── Username and API tokens ─────────────────────────────────────── */}
       <div className="mt-8 grid gap-8">
+        <AiConnections />
         <UsernameSettings />
         <ApiTokens />
       </div>

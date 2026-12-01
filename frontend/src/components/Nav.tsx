@@ -64,6 +64,9 @@ export function Nav() {
           <Link to="/" hash="creations" className="transition-colors hover:text-foreground">
             Creations
           </Link>
+          <Link to="/developers" className="transition-colors hover:text-foreground" activeProps={{ className: "text-foreground" }}>
+            Developers
+          </Link>
           <Link to="/about" className="transition-colors hover:text-foreground" activeProps={{ className: "text-foreground" }}>
             About
           </Link>

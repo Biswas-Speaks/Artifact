@@ -14,6 +14,8 @@ import { Route as AboutRouteImport } from './routes/about'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AiRouteImport } from './routes/ai'
 import { Route as ArtifactsRouteImport } from './routes/artifacts'
+import { Route as DevelopersRouteImport } from './routes/developers'
+import { Route as DeviceRouteImport } from './routes/device'
 import { Route as DiagramsRouteImport } from './routes/diagrams'
 import { Route as DraftsRouteImport } from './routes/drafts'
 import { Route as ExploreRouteImport } from './routes/explore'
@@ -31,8 +33,10 @@ import { Route as ResetRouteImport } from './routes/reset'
 import { Route as SecretsRouteImport } from './routes/secrets'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as ASlugRouteImport } from './routes/a.$slug'
+import { Route as DShareIdRouteImport } from './routes/d.$shareId'
+import { Route as DiagramIdRouteImport } from './routes/diagram.$id'
 import { Route as EditorSlugRouteImport } from './routes/editor.$slug'
-import { Route as LibrarySlugRouteImport } from './routes/library.$slug'
+import { Route as LibrarySlugRouteImport } from './routes/library_.$slug'
 import { Route as OauthAuthorizeRouteImport } from './routes/oauth.authorize'
 
 const IndexRoute = IndexRouteImport.update({
@@ -58,6 +62,16 @@ const AiRoute = AiRouteImport.update({
 const ArtifactsRoute = ArtifactsRouteImport.update({
   id: '/artifacts',
   path: '/artifacts',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DevelopersRoute = DevelopersRouteImport.update({
+  id: '/developers',
+  path: '/developers',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DeviceRoute = DeviceRouteImport.update({
+  id: '/device',
+  path: '/device',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DiagramsRoute = DiagramsRouteImport.update({
@@ -145,15 +159,25 @@ const ASlugRoute = ASlugRouteImport.update({
   path: '/a/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DShareIdRoute = DShareIdRouteImport.update({
+  id: '/d/$shareId',
+  path: '/d/$shareId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DiagramIdRoute = DiagramIdRouteImport.update({
+  id: '/diagram/$id',
+  path: '/diagram/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const EditorSlugRoute = EditorSlugRouteImport.update({
   id: '/editor/$slug',
   path: '/editor/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LibrarySlugRoute = LibrarySlugRouteImport.update({
-  id: '/$slug',
-  path: '/$slug',
-  getParentRoute: () => LibraryRoute,
+  id: '/library_/$slug',
+  path: '/library/$slug',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const OauthAuthorizeRoute = OauthAuthorizeRouteImport.update({
   id: '/oauth/authorize',
@@ -167,13 +191,15 @@ export interface FileRoutesByFullPath {
   '/admin': typeof AdminRoute
   '/ai': typeof AiRoute
   '/artifacts': typeof ArtifactsRoute
+  '/developers': typeof DevelopersRoute
+  '/device': typeof DeviceRoute
   '/diagrams': typeof DiagramsRoute
   '/drafts': typeof DraftsRoute
   '/explore': typeof ExploreRoute
   '/files': typeof FilesRoute
   '/forgot': typeof ForgotRoute
   '/images': typeof ImagesRoute
-  '/library': typeof LibraryRouteWithChildren
+  '/library': typeof LibraryRoute
   '/login': typeof LoginRoute
   '/notes': typeof NotesRoute
   '/pricing': typeof PricingRoute
@@ -184,6 +210,8 @@ export interface FileRoutesByFullPath {
   '/secrets': typeof SecretsRoute
   '/settings': typeof SettingsRoute
   '/a/$slug': typeof ASlugRoute
+  '/d/$shareId': typeof DShareIdRoute
+  '/diagram/$id': typeof DiagramIdRoute
   '/editor/$slug': typeof EditorSlugRoute
   '/library/$slug': typeof LibrarySlugRoute
   '/oauth/authorize': typeof OauthAuthorizeRoute
@@ -194,13 +222,15 @@ export interface FileRoutesByTo {
   '/admin': typeof AdminRoute
   '/ai': typeof AiRoute
   '/artifacts': typeof ArtifactsRoute
+  '/developers': typeof DevelopersRoute
+  '/device': typeof DeviceRoute
   '/diagrams': typeof DiagramsRoute
   '/drafts': typeof DraftsRoute
   '/explore': typeof ExploreRoute
   '/files': typeof FilesRoute
   '/forgot': typeof ForgotRoute
   '/images': typeof ImagesRoute
-  '/library': typeof LibraryRouteWithChildren
+  '/library': typeof LibraryRoute
   '/login': typeof LoginRoute
   '/notes': typeof NotesRoute
   '/pricing': typeof PricingRoute
@@ -211,6 +241,8 @@ export interface FileRoutesByTo {
   '/secrets': typeof SecretsRoute
   '/settings': typeof SettingsRoute
   '/a/$slug': typeof ASlugRoute
+  '/d/$shareId': typeof DShareIdRoute
+  '/diagram/$id': typeof DiagramIdRoute
   '/editor/$slug': typeof EditorSlugRoute
   '/library/$slug': typeof LibrarySlugRoute
   '/oauth/authorize': typeof OauthAuthorizeRoute
@@ -222,13 +254,15 @@ export interface FileRoutesById {
   '/admin': typeof AdminRoute
   '/ai': typeof AiRoute
   '/artifacts': typeof ArtifactsRoute
+  '/developers': typeof DevelopersRoute
+  '/device': typeof DeviceRoute
   '/diagrams': typeof DiagramsRoute
   '/drafts': typeof DraftsRoute
   '/explore': typeof ExploreRoute
   '/files': typeof FilesRoute
   '/forgot': typeof ForgotRoute
   '/images': typeof ImagesRoute
-  '/library': typeof LibraryRouteWithChildren
+  '/library': typeof LibraryRoute
   '/login': typeof LoginRoute
   '/notes': typeof NotesRoute
   '/pricing': typeof PricingRoute
@@ -239,8 +273,10 @@ export interface FileRoutesById {
   '/secrets': typeof SecretsRoute
   '/settings': typeof SettingsRoute
   '/a/$slug': typeof ASlugRoute
+  '/d/$shareId': typeof DShareIdRoute
+  '/diagram/$id': typeof DiagramIdRoute
   '/editor/$slug': typeof EditorSlugRoute
-  '/library/$slug': typeof LibrarySlugRoute
+  '/library_/$slug': typeof LibrarySlugRoute
   '/oauth/authorize': typeof OauthAuthorizeRoute
 }
 export interface FileRouteTypes {
@@ -251,6 +287,8 @@ export interface FileRouteTypes {
     | '/admin'
     | '/ai'
     | '/artifacts'
+    | '/developers'
+    | '/device'
     | '/diagrams'
     | '/drafts'
     | '/explore'
@@ -268,6 +306,8 @@ export interface FileRouteTypes {
     | '/secrets'
     | '/settings'
     | '/a/$slug'
+    | '/d/$shareId'
+    | '/diagram/$id'
     | '/editor/$slug'
     | '/library/$slug'
     | '/oauth/authorize'
@@ -278,6 +318,8 @@ export interface FileRouteTypes {
     | '/admin'
     | '/ai'
     | '/artifacts'
+    | '/developers'
+    | '/device'
     | '/diagrams'
     | '/drafts'
     | '/explore'
@@ -295,6 +337,8 @@ export interface FileRouteTypes {
     | '/secrets'
     | '/settings'
     | '/a/$slug'
+    | '/d/$shareId'
+    | '/diagram/$id'
     | '/editor/$slug'
     | '/library/$slug'
     | '/oauth/authorize'
@@ -305,6 +349,8 @@ export interface FileRouteTypes {
     | '/admin'
     | '/ai'
     | '/artifacts'
+    | '/developers'
+    | '/device'
     | '/diagrams'
     | '/drafts'
     | '/explore'
@@ -322,8 +368,10 @@ export interface FileRouteTypes {
     | '/secrets'
     | '/settings'
     | '/a/$slug'
+    | '/d/$shareId'
+    | '/diagram/$id'
     | '/editor/$slug'
-    | '/library/$slug'
+    | '/library_/$slug'
     | '/oauth/authorize'
   fileRoutesById: FileRoutesById
 }
@@ -333,13 +381,15 @@ export interface RootRouteChildren {
   AdminRoute: typeof AdminRoute
   AiRoute: typeof AiRoute
   ArtifactsRoute: typeof ArtifactsRoute
+  DevelopersRoute: typeof DevelopersRoute
+  DeviceRoute: typeof DeviceRoute
   DiagramsRoute: typeof DiagramsRoute
   DraftsRoute: typeof DraftsRoute
   ExploreRoute: typeof ExploreRoute
   FilesRoute: typeof FilesRoute
   ForgotRoute: typeof ForgotRoute
   ImagesRoute: typeof ImagesRoute
-  LibraryRoute: typeof LibraryRouteWithChildren
+  LibraryRoute: typeof LibraryRoute
   LoginRoute: typeof LoginRoute
   NotesRoute: typeof NotesRoute
   PricingRoute: typeof PricingRoute
@@ -350,7 +400,10 @@ export interface RootRouteChildren {
   SecretsRoute: typeof SecretsRoute
   SettingsRoute: typeof SettingsRoute
   ASlugRoute: typeof ASlugRoute
+  DShareIdRoute: typeof DShareIdRoute
+  DiagramIdRoute: typeof DiagramIdRoute
   EditorSlugRoute: typeof EditorSlugRoute
+  LibrarySlugRoute: typeof LibrarySlugRoute
   OauthAuthorizeRoute: typeof OauthAuthorizeRoute
 }
 
@@ -389,6 +442,20 @@ declare module '@tanstack/react-router' {
       path: '/artifacts'
       fullPath: '/artifacts'
       preLoaderRoute: typeof ArtifactsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/developers': {
+      id: '/developers'
+      path: '/developers'
+      fullPath: '/developers'
+      preLoaderRoute: typeof DevelopersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/device': {
+      id: '/device'
+      path: '/device'
+      fullPath: '/device'
+      preLoaderRoute: typeof DeviceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/diagrams': {
@@ -510,6 +577,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ASlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/d/$shareId': {
+      id: '/d/$shareId'
+      path: '/d/$shareId'
+      fullPath: '/d/$shareId'
+      preLoaderRoute: typeof DShareIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/diagram/$id': {
+      id: '/diagram/$id'
+      path: '/diagram/$id'
+      fullPath: '/diagram/$id'
+      preLoaderRoute: typeof DiagramIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/editor/$slug': {
       id: '/editor/$slug'
       path: '/editor/$slug'
@@ -517,12 +598,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EditorSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/library/$slug': {
-      id: '/library/$slug'
-      path: '/$slug'
+    '/library_/$slug': {
+      id: '/library_/$slug'
+      path: '/library/$slug'
       fullPath: '/library/$slug'
       preLoaderRoute: typeof LibrarySlugRouteImport
-      parentRoute: typeof LibraryRoute
+      parentRoute: typeof rootRouteImport
     }
     '/oauth/authorize': {
       id: '/oauth/authorize'
@@ -534,30 +615,21 @@ declare module '@tanstack/react-router' {
   }
 }
 
-interface LibraryRouteChildren {
-  LibrarySlugRoute: typeof LibrarySlugRoute
-}
-
-const LibraryRouteChildren: LibraryRouteChildren = {
-  LibrarySlugRoute: LibrarySlugRoute,
-}
-
-const LibraryRouteWithChildren =
-  LibraryRoute._addFileChildren(LibraryRouteChildren)
-
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AboutRoute: AboutRoute,
   AdminRoute: AdminRoute,
   AiRoute: AiRoute,
   ArtifactsRoute: ArtifactsRoute,
+  DevelopersRoute: DevelopersRoute,
+  DeviceRoute: DeviceRoute,
   DiagramsRoute: DiagramsRoute,
   DraftsRoute: DraftsRoute,
   ExploreRoute: ExploreRoute,
   FilesRoute: FilesRoute,
   ForgotRoute: ForgotRoute,
   ImagesRoute: ImagesRoute,
-  LibraryRoute: LibraryRouteWithChildren,
+  LibraryRoute: LibraryRoute,
   LoginRoute: LoginRoute,
   NotesRoute: NotesRoute,
   PricingRoute: PricingRoute,
@@ -568,7 +640,10 @@ const rootRouteChildren: RootRouteChildren = {
   SecretsRoute: SecretsRoute,
   SettingsRoute: SettingsRoute,
   ASlugRoute: ASlugRoute,
+  DShareIdRoute: DShareIdRoute,
+  DiagramIdRoute: DiagramIdRoute,
   EditorSlugRoute: EditorSlugRoute,
+  LibrarySlugRoute: LibrarySlugRoute,
   OauthAuthorizeRoute: OauthAuthorizeRoute,
 }
 export const routeTree = rootRouteImport

@@ -243,6 +243,8 @@ function PricingPage() {
           })}
         </div>
 
+        <PlanComparison plans={plans} currentId={current?.active ? current.planId : 'free'} />
+
         {/* Feature comparison note */}
         <p className="mt-10 text-center text-xs text-muted-foreground">
           Paid plans are one-time purchases for 30 days and do not renew automatically.
@@ -251,5 +253,75 @@ function PricingPage() {
         </p>
       </div>
     </div>
+  );
+}
+
+// ── Side-by-side comparison of every plan rule ─────────────────────────────
+const kb = (n: number) => (n >= 1024 ? `${+(n / 1024).toFixed(1)} MB` : `${n} KB`);
+const ROWS: { group: string; label: string; value: (p: Plan) => string | boolean }[] = [
+  { group: 'Artifacts', label: 'Artifacts', value: p => fmtCount(p.artifacts) },
+  { group: 'Artifacts', label: 'Live sites', value: p => fmtCount(p.published) },
+  { group: 'Artifacts', label: 'Max size per artifact', value: p => kb(p.artifactKB) },
+  { group: 'Artifacts', label: 'Collaborators per artifact', value: p => fmtCount(p.collaborators) },
+  { group: 'Artifacts', label: 'Password-protected sharing', value: p => p.passwordSharing },
+  { group: 'Diagrams', label: 'Diagrams', value: p => fmtCount(p.diagrams) },
+  { group: 'Diagrams', label: 'PDF, PNG, SVG export', value: () => true },
+  { group: 'Diagrams', label: 'Share links & embeds', value: () => true },
+  { group: 'Diagrams', label: 'No watermark', value: p => p.id !== 'free' },
+  { group: 'Notes & storage', label: 'Notebooks', value: p => fmtCount(p.notebooks) },
+  { group: 'Notes & storage', label: 'Images', value: p => `${fmtCount(p.images)} · ${fmtMB(p.imageMB)}` },
+  { group: 'Notes & storage', label: 'File storage', value: p => fmtMB(p.fileMB) },
+  { group: 'AI & API', label: 'Connect Claude & ChatGPT', value: () => true },
+  { group: 'AI & API', label: 'AI generations per day', value: p => fmtCount(p.aiPerDay) },
+  { group: 'AI & API', label: 'Personal API tokens', value: p => fmtCount(p.apiTokens) },
+];
+
+function PlanComparison({ plans, currentId }: { plans: Plan[]; currentId: string }) {
+  if (!plans.length) return null;
+  let lastGroup = '';
+  return (
+    <section className="mt-16" aria-labelledby="compare-title">
+      <h2 id="compare-title" className="text-center font-display text-3xl font-semibold">Compare every plan</h2>
+      <p className="mt-2 text-center text-sm text-muted-foreground">Every limit and feature, side by side.</p>
+      <div className="mt-8 overflow-x-auto rounded-2xl border border-border">
+        <table className="w-full min-w-[860px] border-collapse text-sm">
+          <thead>
+            <tr className="bg-secondary/50">
+              <th scope="col" className="sticky left-0 z-10 bg-secondary/95 p-3 text-left font-medium backdrop-blur">Plan</th>
+              {plans.map(p => (
+                <th key={p.id} scope="col" className={`p-3 text-center font-semibold ${p.id === currentId ? 'text-accent' : ''}`}>
+                  {p.name}<span className="block text-xs font-normal text-muted-foreground">{p.priceDisplay}{p.id === 'free' ? '' : ' / 30d'}</span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {ROWS.map(row => {
+              const header = row.group !== lastGroup;
+              lastGroup = row.group;
+              return [
+                header && (
+                  <tr key={`g-${row.group}`} className="border-t border-border">
+                    <th colSpan={plans.length + 1} scope="colgroup" className="sticky left-0 bg-background px-3 pb-1 pt-4 text-left font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{row.group}</th>
+                  </tr>
+                ),
+                <tr key={row.label} className="border-t border-border/60">
+                  <th scope="row" className="sticky left-0 z-10 bg-background p-3 text-left font-normal text-muted-foreground">{row.label}</th>
+                  {plans.map(p => {
+                    const v = row.value(p);
+                    return (
+                      <td key={p.id} className={`p-3 text-center ${p.id === currentId ? 'bg-accent/5' : ''}`}>
+                        {v === true ? <Check size={16} className="mx-auto text-accent" aria-label="Included" />
+                          : v === false ? <X size={16} className="mx-auto text-muted-foreground/50" aria-label="Not included" /> : v}
+                      </td>
+                    );
+                  })}
+                </tr>,
+              ];
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }

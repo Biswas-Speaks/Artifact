@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { EmptyState } from '@/components/svg';
+import { ArtifactThumb } from '@/components/svg/ArtifactThumb';
+import { siteHost, siteUrl, useSiteConfig } from '@/lib/site';
 import { Link, useNavigate } from '@tanstack/react-router';
 import {
   AlertCircle, Check, CheckCircle2, Copy, ExternalLink, FileText,
@@ -149,6 +151,7 @@ function useSubdomainCheck(name: string, excludeId?: string) {
 /* ══════════════════════════════════════════════════════════════════════ */
 
 export function Workspace({ view }: { view: WorkspaceView }) {
+  const site = useSiteConfig();
   const { user, loading } = useAuth();
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
@@ -294,7 +297,7 @@ export function Workspace({ view }: { view: WorkspaceView }) {
     apiFetch<{ items: ArtifactItem[]; quota: QuotaInfo }>('/api/artifacts')
       .then(d => setQuota(d.quota)).catch(() => {});
     setPublishTarget(null);
-    setNotice(`Published at ${subdomain}.biswa.io${protect ? ' 🔒' : ''}`);
+    setNotice(`Published at ${siteHost(subdomain, site)}${protect ? ' 🔒' : ''}`);
   };
 
   const doUnpublish = async (id: string) => {
@@ -594,7 +597,6 @@ export function Workspace({ view }: { view: WorkspaceView }) {
               ? Array.from({ length: 3 }).map((_, i) => <SkeletonCard key={i} />)
               : visibleArtifacts.map(item => {
                 const [c1, c2, c3] = cardGradient(item.name);
-                const initial = item.name.charAt(0).toUpperCase();
                 return (
               <article
                 key={item.id}
@@ -606,31 +608,12 @@ export function Workspace({ view }: { view: WorkspaceView }) {
               >
                 {/* ── Gradient thumbnail ─────────────────────────── */}
                 <div
-                  className="relative flex aspect-[16/7] shrink-0 items-center justify-center overflow-hidden select-none"
+                  className="relative flex aspect-[16/8] shrink-0 items-center justify-center overflow-hidden select-none"
                   style={{ background: `linear-gradient(135deg, ${c1} 0%, ${c2} 55%, ${c3} 100%)` }}
                 >
-                  {/* animated noise/dot grid overlay */}
-                  <div className="absolute inset-0 opacity-20"
-                    style={{
-                      backgroundImage: 'radial-gradient(circle, rgba(255,255,255,0.3) 1px, transparent 1px)',
-                      backgroundSize: '20px 20px',
-                    }}
-                  />
-                  {/* shimmer sweep on hover */}
-                  <div
-                    className="absolute inset-0 -translate-x-full transition-transform duration-700 group-hover:translate-x-full"
-                    style={{ background: 'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.15) 50%, transparent 100%)' }}
-                  />
-                  {/* Initial letter */}
-                  <span className="relative z-10 font-display text-5xl font-black tracking-tight text-white/90 drop-shadow-lg"
-                    style={{ textShadow: '0 2px 16px rgba(0,0,0,0.4)' }}>
-                    {initial}
-                  </span>
-                  {/* Decorative glow blobs */}
-                  <span className="absolute -bottom-4 -right-4 size-20 rounded-full opacity-30 blur-2xl"
-                    style={{ background: c3 }} />
-                  <span className="absolute -top-4 -left-4 size-16 rounded-full opacity-25 blur-xl"
-                    style={{ background: c1 }} />
+                  {/* Animated custom SVG thumbnail (unique per artifact) */}
+                  <ArtifactThumb id={item.id} name={item.name} status={item.status as 'published' | 'draft' | 'suspended'}
+                    hasChanges={item.has_changes} />
 
                   {/* Lock badge */}
                   {item.locked && (
@@ -684,13 +667,13 @@ export function Workspace({ view }: { view: WorkspaceView }) {
 
                     {/* Subdomain link */}
                     {item.subdomain && item.status === 'published' ? (
-                      <a href={`https://${item.subdomain}.biswa.io`} target="_blank" rel="noreferrer"
+                      <a href={siteUrl(item.subdomain, site)} target="_blank" rel="noreferrer"
                         className="flex items-center gap-1 font-mono text-[11px] text-accent hover:underline truncate">
-                        <Globe size={10} className="shrink-0" />{item.subdomain}.biswa.io
+                        <Globe size={10} className="shrink-0" />{siteHost(item.subdomain, site)}
                       </a>
                     ) : item.review_status === 'pending' && item.subdomain ? (
                       <p className="flex items-center gap-1 font-mono text-[11px] text-amber-500 truncate">
-                        <Clock size={10} className="shrink-0" />{item.subdomain}.biswa.io
+                        <Clock size={10} className="shrink-0" />{siteHost(item.subdomain, site)}
                       </p>
                     ) : (
                       <p className="font-mono text-[11px] text-muted-foreground/50">not published</p>
@@ -790,7 +773,7 @@ export function Workspace({ view }: { view: WorkspaceView }) {
                   className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-sm outline-none"
                 />
                 <span className="shrink-0 border-l border-input bg-secondary px-3 py-2.5 text-xs text-muted-foreground">
-                  .biswa.io
+                  .{site.base}
                 </span>
               </div>
               {/* Availability indicator */}

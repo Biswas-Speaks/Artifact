@@ -16,27 +16,27 @@ See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) and [task.md](task.md).
 | Area | Features and current limits |
 |---|---|
 | Accounts | Email/password signup and login, email verification, password reset through Gmail, username changes, and active/banned-account checks on protected requests. |
-| Artifact Studio | CodeMirror HTML/CSS/JavaScript editing, multiple HTML pages, live preview and starter templates. Autosave (1.5 s after typing), a saved/unsaved indicator, a persistent save-error banner with retry, and an unsaved-changes warning. Publishing, AI generation and version restore always save pending edits first and stop if the save fails. |
+| Artifact Studio | Animated custom-SVG artifact cards (per-artifact layout, live/edited status, hover motion, reduced-motion aware). CodeMirror HTML/CSS/JavaScript editing, multiple HTML pages, live preview and starter templates. Autosave (1.5 s after typing), a saved/unsaved indicator, a persistent save-error banner with retry, and an unsaved-changes warning. Publishing, AI generation and version restore always save pending edits first and stop if the save fails. |
 | Drafts and publication | Separate draft/live content, publish updates, unpublish, custom artifact subdomains such as `demo.biswa.io`, and plan-controlled password sharing. Verified email is required for publication. |
 | Version history | Up to 30 artifact snapshots, source labels for manual/AI/rollback changes, and restoration. Concurrent restore/access-change handling still needs review. |
 | Collaboration | Owner/editor/viewer roles, shared artifact listing, invitations, collaborator removal, comments and replies, and ownership transfer with recipient quota checks. Some concurrent permission-change cases remain open. |
 | Notes | One workspace per user, notebook creation/editing/deletion, search, autosave, private drafts, explicit public snapshots and revision conflict detection. **Markdown** with a Write/Preview editor; public pages use the same XSS-safe renderer (`shared/markdown.mjs`) under a script-free CSP. |
 | Workspace URLs | Random color/animal/suffix workspace names, renameable display names and URL slugs, notebook slugs, and `https://workspacename.biswa.io/notebookname` links. Workspace roots list public notebooks only. |
 | AFFiNE | Embedded AFFiNE (BlockSuite 0.19) rich editor in Notes — headings, lists, to-dos, quotes, code, links — lazy-loaded, light/dark aware. Notebooks stay stored as Markdown, so the API, MCP tools and public pages work with either editor. Page mode only: no whiteboard, attachments or real-time co-editing. See [docs/NOTES.md](docs/NOTES.md). |
-| Diagrams | Saved diagram create/read/update/delete flows, plan-based diagram limits, and configurable watermark behavior. |
+| Diagrams | Professional in-app editor (rebuilt): 11 shapes + 30 custom icons, drag-to-connect links (orthogonal/straight/curved, arrows, labels, styles), properties panel, multi-select/align, undo/redo, copy/paste, templates, autosave, JSON import. Export to **PDF**, PNG, SVG and JSON (bundled — no CDN). **Share** as a read-only link with optional downloads and embed code. Free plan: watermarked exports and shared views. Strictly validated data format shared with the API/MCP. |
 | File storage | Cloudflare R2 presigned uploads, pending/ready states, server-side object confirmation, quota reservations, downloads and deletion. Durable cleanup jobs retry remote deletion. |
 | Image storage | Cloudinary uploads, count/byte limits, quota reservations, metadata rename and deletion with queued remote cleanup. |
 | Secret Keeper | Encrypted per-user secrets (AES-256-GCM) with names/notes, validated names/values/notes, partial updates, note clearing and a 500-secret cap. |
 | BYOK AI generation | Gemini and OpenAI generation with encrypted provider keys, provider settings, chat history, generation limits, draft conflict checks and undo to the pre-generation snapshot. This is separate from external AI clients accessing Biswa. |
-| ChatGPT access | OpenAPI schema for custom GPT Actions with either a personal API key or **OAuth 2.0 per-user sign-in** (consent screen, PKCE, rotating refresh tokens). Tested end-to-end; a real GPT connection must be tried once on the deployed domain. |
-| Claude access | Local MCP stdio adapter exposing artifact and notebook operations through the same scoped API. Actual Claude client compatibility remains unverified. |
+| Claude & ChatGPT | **Hosted MCP server** (`/mcp`): users paste one URL into Claude or ChatGPT, sign in, pick permissions, and the assistant can create and update their artifacts, notebooks and diagrams. OAuth 2.1 with dynamic client registration and PKCE; connected apps listed and revocable in Settings. Also an OpenAPI schema for GPT Actions and a local stdio adapter that signs in with a **link** (device flow — the token is captured automatically, nothing to copy). Developer docs at `/developers` and [docs/DEVELOPERS.md](docs/DEVELOPERS.md). |
+| Data isolation | Every API token, OAuth connection and MCP call is bound to one user and filtered by owner; other users' items return 404. Tokens reach only the documented tools (never secrets, billing, admin or settings). Verified by an end-to-end isolation test. |
 | API token management | Named tokens, one-time plaintext display, hashed storage, scopes, expiry, revocation and per-user request limits; the active-token count is a plan rule. OAuth connections appear as revocable "OAuth: …" tokens. |
-| Public library | Published library entries with preview and detail views; administrator create/edit/delete, drafts, publication and pagination. |
+| Library (knowledge base) | Guides, tutorials, integrations and ideas with category filters, search, tags, reading time, related posts and custom SVG banners. Posts are **Markdown** (rendered safely, code blocks with copy buttons) or sandboxed HTML, and can embed a **live demo artifact**. Example content (Google Sheets form tutorial + live demo, Claude/ChatGPT guide, diagrams guide, …) via `npm run seed:library`. |
 | Plans and billing | Free plan plus seven 30-day paid plans (see below), Razorpay checkout, captured-payment verification, signed webhook activation, pending-order recovery and administrator plan grants/revocation. No automatic renewal. |
 | Plan rules | Quotas and per-feature rules (artifact size, collaborators, notebooks, API tokens, daily AI generations, password sharing, watermark) resolved in one place and enforced server-side. Usage gauges in the studio sidebar. |
 | Moderation and administration | First-publish approval mode, abuse reports, report-based suspension, artifact/user management, bans, quotas, library management and watermark controls. Admin moderation quota locking remains open. |
 | Bot protection | Configurable Cloudflare Turnstile on signup/report flows, with server-side challenge verification. Configure both keys together. |
-| Public UI | Studio navigation, landing page, pricing, library, and social links. Browser/accessibility verification is still pending. |
+| Homepage & public UI | New homepage: animated product hero (studio, live preview, diagram, AI assistant), feature sections for Artifacts/Notes/Diagrams, "Works with Claude & ChatGPT", creations gallery, library preview, pricing teaser and developer link. Pricing page with a **full plan comparison table**. Developer docs at `/developers`. Light/dark, responsive, reduced-motion aware. |
 
 ## Plans and rules
 
@@ -157,6 +157,27 @@ Express serves the built application from `public/dist`. `npm run dev` watches
 backend changes; rebuild the frontend after frontend edits. Startup runs database
 initialization/migrations, so use a disposable development database first.
 Subdomain testing also requires host resolution and routing to this server.
+
+## Run it locally (with example content)
+
+```bash
+npm ci && npm --prefix frontend ci --include=dev   # install
+cp .env.example .env                               # then set DATABASE_URL, JWT_SECRET, KEY_ENCRYPTION_SECRET
+npm --prefix frontend run build                    # build the web app
+npm start                                          # http://localhost:3000 (creates/updates tables on start)
+```
+
+Create your account at `/login`, verify it (or set `ADMIN_EMAIL` to your address
+and verify), then seed the example Library posts and the live Google Sheets
+form demo (idempotent — never overwrites existing posts or subdomains):
+
+```bash
+npm run seed:library -- --owner <your-admin-username>     # add --draft to review before publishing
+```
+
+Subdomains (published sites, notebooks, the `sheet-form` demo) need wildcard DNS.
+For local testing use a wildcard DNS name such as `BASE_DOMAIN=127.0.0.1.nip.io`
+and `SITE_URL=http://127.0.0.1.nip.io:3000`.
 
 ## Configuration
 

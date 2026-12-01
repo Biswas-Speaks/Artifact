@@ -253,6 +253,12 @@ async function init() {
     )
   `);
   await q(`CREATE INDEX IF NOT EXISTS diagrams_user_id_idx ON diagrams(user_id, updated_at DESC)`);
+  // Public read-only share links (off by default).
+  for (const sql of [
+    `ALTER TABLE diagrams ADD COLUMN IF NOT EXISTS share_id TEXT UNIQUE`,
+    `ALTER TABLE diagrams ADD COLUMN IF NOT EXISTS share_enabled BOOLEAN NOT NULL DEFAULT FALSE`,
+    `ALTER TABLE diagrams ADD COLUMN IF NOT EXISTS share_allow_download BOOLEAN NOT NULL DEFAULT TRUE`,
+  ]) await q(sql);
 
   // ── Subscriptions ──────────────────────────────────────────────────────
   await q(`
@@ -321,6 +327,12 @@ async function init() {
     `);
     await q(`CREATE INDEX IF NOT EXISTS library_posts_published_idx ON library_posts(published, created_at DESC)`);
     await q(`CREATE INDEX IF NOT EXISTS library_posts_slug_idx ON library_posts(slug)`);
+    // Knowledge base: category, Markdown/HTML format and optional live demo link.
+    for (const sql of [
+      `ALTER TABLE library_posts ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'guide'`,
+      `ALTER TABLE library_posts ADD COLUMN IF NOT EXISTS content_format TEXT NOT NULL DEFAULT 'html'`,
+      `ALTER TABLE library_posts ADD COLUMN IF NOT EXISTS demo_url TEXT`,
+    ]) await q(sql);
     console.log('[db] library_posts ready');
   } catch (err) {
     console.error('[db] library_posts migration error:', err.message);
@@ -422,6 +434,18 @@ async function init() {
     `ALTER TABLE api_tokens ADD COLUMN IF NOT EXISTS refresh_hash TEXT UNIQUE`,
     `ALTER TABLE api_tokens ADD COLUMN IF NOT EXISTS refresh_expires_at TIMESTAMPTZ`,
   ]) await q(sql);
+  // Dynamically registered OAuth clients (RFC 7591), e.g. Claude/ChatGPT connectors.
+  await q(`CREATE TABLE IF NOT EXISTS oauth_clients (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, redirect_uris TEXT[] NOT NULL, secret_hash TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(), last_used_at TIMESTAMPTZ
+  )`);
+  // RFC 8628 device sign-in: short user code approved at /device, polled by the app.
+  await q(`CREATE TABLE IF NOT EXISTS oauth_device_codes (
+    device_hash TEXT PRIMARY KEY, user_code TEXT NOT NULL UNIQUE, client_id TEXT NOT NULL,
+    scopes TEXT[] NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+    user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    expires_at TIMESTAMPTZ NOT NULL, last_poll_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`);
   await q(`CREATE TABLE IF NOT EXISTS oauth_codes (
     code_hash TEXT PRIMARY KEY, client_id TEXT NOT NULL,
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,

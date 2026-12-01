@@ -1,24 +1,27 @@
 'use strict';
+
+/**
+ * Scoped API tokens (personal tokens and OAuth-issued tokens).
+ *
+ * A token can call ONLY the endpoints listed as tools in
+ * services/integration-schema.js, and only with the matching scope. Account
+ * settings, billing, admin, secrets, AI keys and token management are never
+ * reachable with a token. Every endpoint then filters by the token's user.
+ */
+
 const crypto = require('crypto');
 const { q } = require('../db');
-const scopes = ['artifacts:read', 'artifacts:write', 'artifacts:publish', 'notes:read', 'notes:write', 'notes:publish'];
+const { SCOPES, scopeFor } = require('./integration-schema');
+
+const scopes = Object.keys(SCOPES);
 const hashToken = token => crypto.createHash('sha256').update(token).digest('hex');
 
-/** Explicit allowlist: tokens cannot access credentials, account/admin/billing or AI keys. */
+/** Scope needed for a request, or null when tokens may not call it at all. */
 function requiredScope(method, path) {
-  path = path.split('?')[0].replace(/\/$/, '');
-  if (/^\/api\/artifacts(?:\/[0-9a-f-]{36})?$/i.test(path)) {
-    if (method === 'GET') return 'artifacts:read';
-    if (['POST', 'PUT', 'DELETE'].includes(method)) return 'artifacts:write';
-  }
-  if (method === 'POST' && /^\/api\/artifacts\/[0-9a-f-]{36}\/(publish|unpublish)$/i.test(path)) return 'artifacts:publish';
-  if (/^\/api\/notes\/(workspace|notebooks(?:\/[0-9a-f-]{36})?)$/i.test(path)) {
-    if (method === 'GET') return 'notes:read';
-    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) return 'notes:write';
-  }
-  if (method === 'POST' && /^\/api\/notes\/notebooks\/[0-9a-f-]{36}\/(publish|unpublish)$/i.test(path)) return 'notes:publish';
-  return null;
+  const clean = path.split('?')[0].replace(/\/+$/, '') || '/';
+  return scopeFor(method, clean);
 }
+
 async function authenticateToken(token, method, path) {
   if (!/^biswa_[a-f0-9]{64}$/.test(token)) return null;
   const { rows } = await q(`SELECT t.id AS token_id,t.scopes,u.id,u.active,u.banned FROM api_tokens t JOIN users u ON u.id=t.user_id
@@ -26,8 +29,11 @@ async function authenticateToken(token, method, path) {
   const user = rows[0];
   if (!user?.active || user.banned) return null;
   const needed = requiredScope(method, path);
-  if (!needed || !user.scopes.includes(needed)) throw Object.assign(new Error('API token does not allow this operation'), { status: 403 });
+  if (!needed || !user.scopes.includes(needed)) {
+    throw Object.assign(new Error(needed ? `This connection lacks the "${needed}" permission` : 'API tokens cannot access this endpoint'), { status: 403 });
+  }
   await q('UPDATE api_tokens SET last_used_at=now() WHERE id=$1', [user.token_id]);
   return user;
 }
+
 module.exports = { scopes, hashToken, requiredScope, authenticateToken };

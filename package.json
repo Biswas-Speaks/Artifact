@@ -8,6 +8,7 @@
     "dev": "node --watch server/index.js",
     "test": "node --test test/*.test.js",
     "test:e2e": "node --test test/e2e/*.e2e.js",
+    "seed:library": "node scripts/seed-library.js",
     "check": "node scripts/check-syntax.js && npm test && npm --prefix frontend run typecheck && npm --prefix frontend run build"
   },
   "engines": {

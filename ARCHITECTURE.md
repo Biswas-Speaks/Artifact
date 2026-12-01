@@ -17,9 +17,11 @@ Browser / API client → Express (server/app.js)
   <artifact>.BASE_DOMAIN      → sites.js                     published artifacts, password gate, reports
   /healthz                    → readiness probe
   /verify                     → email verification redirect
-  /.well-known/oauth-…, /oauth/token → routes/oauth.js       OAuth 2.0 server
+  /.well-known/oauth-…, /oauth/register, /oauth/token → routes/oauth.js   OAuth 2.1 server
+  /mcp                        → routes/mcp.js               hosted MCP server (bearer only)
   /api/*  (same-origin guard) → diagrams.js, subscriptions.js (+ raw-body webhook), api.js
-  /diagrams/:id/editor        → server-rendered diagram editor
+  /api/public/diagrams/:id    → diagrams.js publicRouter     read-only shared diagrams
+  /diagrams/:id/editor        → 301 to the in-app editor (/diagram/:id)
   everything else             → public/dist (SPA)
 ```
 
@@ -54,9 +56,12 @@ scripts/mcp-server.js stdio MCP adapter for Claude
   (`ADMIN_EMAIL`) and publishing require a verified address.
 - **API tokens:** SHA-256 hashed, explicit scopes, route allowlist (no secrets,
   billing, admin, settings or token management), 120 req/min per user.
-- **OAuth:** authorization code + PKCE S256, operator-registered clients with
-  exact redirect URIs, single-use 5-minute codes, rotating refresh tokens; issued
-  tokens are ordinary scoped API tokens.
+- **OAuth / MCP:** authorization code + PKCE S256 (required for public
+  clients), dynamic client registration, user-chosen permissions, single-use
+  5-minute codes, rotating refresh tokens. Tokens are ordinary scoped API tokens
+  whose allowlist is derived from the tool list in `integration-schema.js`. MCP
+  tool calls run in-process through the normal REST routes with the caller's
+  token, so isolation, quotas and plan rules are enforced in one place.
 - **Content isolation:** artifacts are served from their own subdomain; public
   notebooks render escaped Markdown under `default-src 'none'`; diagram editor
   and SPA forbid framing by other origins. HSTS in production over HTTPS.
@@ -84,6 +89,13 @@ limits. Daily AI usage is counted in `ai_usage`.
 - **Notes:** Markdown bodies with revision-checked saves; Rich (AFFiNE/BlockSuite)
   and Markdown editors both read/write the same Markdown; the 6 MB BlockSuite
   bundle is lazy-loaded.
+- **Diagrams:** version-2 JSON validated by `services/diagram-schema.js`
+  against `shared/diagram-catalog.json` (also used by the editor and MCP docs);
+  legacy data is converted on read/write. One React `DiagramSvg` renders the
+  editor canvas, exports (SVG/PNG/PDF via bundled jsPDF) and share views.
+  Watermark is decided server-side from the owner's plan.
+- **Device sign-in:** `oauth_device_codes` (RFC 8628) lets the local MCP
+  adapter and CLI tools sign in with a link and capture the token by polling.
 - **Storage:** R2 presigned PUT with a pending reservation confirmed by
   HeadObject; Cloudinary uploads reserve capacity first. Deletions (including
   account deletion) go through the durable `storage_cleanup` outbox, retried

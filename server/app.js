@@ -19,11 +19,9 @@ const sites           = require('./sites');
 const api             = require('./api');
 const diagramsRouter  = require('./diagrams');
 const subsRouter      = require('./subscriptions');
-const { diagramEditorHTML } = require('./diagramTemplate');
 const { q, isReady }  = require('./db');
 const C               = require('./config');
 const { sessionUser } = require('./middleware/auth');
-const { getWatermark } = require('./entitlements');
 const { consumeEmailToken } = require('./services/email-tokens');
 const { sameOriginOnly } = require('./middleware/same-origin');
 
@@ -78,44 +76,23 @@ app.get('/verify', async (req, res) => {
 // OAuth 2.0 metadata and token endpoint (server-to-server; client-authenticated).
 app.use(require('./routes/oauth').publicRouter());
 
+// Hosted MCP server for Claude / ChatGPT connectors (bearer-token only).
+app.use(require('./routes/mcp').mcpRouter(app));
+
 // Reject cross-site, cookie-authenticated writes (published artifacts are
 // same-site subdomains, so SameSite=Lax alone does not cover them).
 app.use('/api', sameOriginOnly);
 app.use('/api/diagrams', express.json({ limit: '2mb' }), diagramsRouter);
+app.use('/api/public/diagrams', diagramsRouter.publicRouter);
 app.post('/api/subscriptions/webhook', express.raw({ type: 'application/json', limit: '1mb' }), require('./services/payments').webhook);
 app.use('/api/subscriptions', express.json({ limit: '1mb' }), subsRouter);
 app.use('/api', express.json({ limit: '2mb' }), api);
 
-// ── Diagram editor (served at /diagrams/:id/editor) ─────────────────────────
-// Auth is checked via JWT cookie; the editor HTML is generated server-side
-// with watermark info injected.
-app.get('/diagrams/:id/editor', (req, res, next) => (async () => {
-  const UUID_RE = /^[0-9a-f-]{36}$/i;
-  if (!UUID_RE.test(req.params.id)) return res.status(404).send('Not found');
-
-  if (!isReady()) return res.status(503).send('Database not ready yet.');
-  const user = await sessionUser(req.cookies.sid);
-  if (!user) return res.redirect('/login?next=' + encodeURIComponent(req.originalUrl));
-  const uid = user.id;
-
-  // Verify the diagram belongs to this user
-  const { rows } = await q(
-    `SELECT d.id, d.title, u.watermark_exempt, u.plan_id, u.subscription_expires
-     FROM diagrams d
-     JOIN users u ON u.id = d.user_id
-     WHERE d.id = $1 AND d.user_id = $2`,
-    [req.params.id, uid]
-  );
-  if (!rows[0]) return res.status(404).send('Diagram not found.');
-
-  const wm = await getWatermark(uid);
-  const html = diagramEditorHTML({
-    diagramId: req.params.id,
-    watermark: wm.watermark,
-    watermarkText: wm.text,
-  });
-  res.type('html').send(html);
-})().catch(next));
+// ── Legacy diagram editor URL → new in-app editor ───────────────────────────
+app.get('/diagrams/:id/editor', (req, res) => {
+  const id = /^[0-9a-f-]{36}$/i.test(req.params.id) ? req.params.id : '';
+  res.redirect(301, id ? `/diagram/${id}` : '/diagrams');
+});
 
 // ── Static assets (React SPA build) ─────────────────────────────────────────
 const isDev = !C.PROD;

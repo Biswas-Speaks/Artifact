@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { request, errorMessage } from '@/lib/api';
 import { Button } from '@/components/ui/button';
-type Token = { id: string; name: string; scopes: string[]; expires_at: string; revoked_at: string | null };
+type Token = { id: string; name: string; scopes: string[]; expires_at: string; revoked_at: string | null; client_id: string | null };
 export function ApiTokens() {
   const [tokens, setTokens] = useState<Token[]>([]), [available, setAvailable] = useState<string[]>([]);
   const [selected, setSelected] = useState<string[]>(['artifacts:read', 'notes:read']);
   const [name, setName] = useState(''), [secret, setSecret] = useState(''), [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const load = async () => { const data = await request<{ tokens: Token[]; availableScopes: string[] }>('/api/tokens'); setTokens(data.tokens); setAvailable(data.availableScopes); };
+  const load = async () => { const data = await request<{ tokens: Token[]; availableScopes: string[] }>('/api/tokens'); setTokens(data.tokens.filter(t => !t.client_id)); /* connected apps are listed in AiConnections */ setAvailable(data.availableScopes); };
   useEffect(() => { void load().catch(e => setError(errorMessage(e))); }, []);
   return <section className="mt-8 space-y-3 rounded border p-4"><h2 className="text-xl font-semibold">AI and API access</h2>
     <p className="text-sm text-muted-foreground">Create a separate token for each integration. Publishing and deleting content require explicit permissions. <a className="underline" href="/api/openapi.json" target="_blank" rel="noreferrer">API schema</a></p>

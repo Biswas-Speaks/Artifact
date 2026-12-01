@@ -53,7 +53,7 @@ const originalFetch = global.fetch;
 after(() => { global.fetch = originalFetch; });
 
 test('ban/deactivation invalidates an already issued JWT across all protected routers', async () => {
-  for (const path of ['/api/artifacts', '/api/diagrams', '/api/subscriptions/current', `/diagrams/${aid}/editor`]) {
+  for (const path of ['/api/artifacts', '/api/diagrams', '/api/subscriptions/current', `/api/diagrams/${aid}`]) {
     active = false;
     assert.ok([401, 302].includes((await request(path)).status));
     active = true; banned = true;

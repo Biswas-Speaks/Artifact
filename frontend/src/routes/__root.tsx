@@ -65,7 +65,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 function RootComponent() {
   const pathname = useRouterState({ select: s => s.location.pathname });
   // Editor is a full-screen app — no chrome around it
-  const isEditor = pathname.startsWith("/editor/");
+  // Full-screen apps: artifact editor, diagram editor, shared diagram view, device sign-in.
+  const isEditor = pathname.startsWith("/editor/") || pathname.startsWith("/diagram/") || pathname.startsWith("/d/");
 
   return (
     <AuthProvider>

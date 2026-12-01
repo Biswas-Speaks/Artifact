@@ -74,6 +74,7 @@ export function Footer() {
           <nav aria-label="Footer" className="flex flex-wrap gap-x-8 gap-y-3 text-sm text-muted-foreground">
             <Link to="/explore" className="transition-colors hover:text-foreground">Explore</Link>
             <Link to="/about" className="transition-colors hover:text-foreground">About</Link>
+            <Link to="/developers" className="transition-colors hover:text-foreground">Developers</Link>
             <a href="https://github.com" target="_blank" rel="noreferrer" className="transition-colors hover:text-foreground">GitHub</a>
             <a href="mailto:hello@biswa.io" className="transition-colors hover:text-foreground">Contact</a>
             <span className="cursor-default transition-colors hover:text-foreground">Privacy</span>

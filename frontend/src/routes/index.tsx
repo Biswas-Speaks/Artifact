@@ -1,14 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { AboutBlock } from "@/components/AboutBlock";
-import { Capabilities } from "@/components/Capabilities";
 import { Gallery } from "@/components/Gallery";
-import { Hero } from "@/components/Hero";
-import { Publishing } from "@/components/Publishing";
 import { SectionHeading } from "@/components/SectionHeading";
-import { Studio } from "@/components/Studio";
-import { UseCases } from "@/components/UseCases";
-import { ArrowRight, BookOpen, KeyRound } from "lucide-react";
+import { ProductHero } from "@/components/home/ProductHero";
+import { AiSection, DeveloperBand, FeatureSections, PricingTeaser } from "@/components/home/HomeSections";
+import { LibraryArt } from "@/components/svg/LibraryArt";
+import { ArrowRight, KeyRound } from "lucide-react";
 
 export const Route = createFileRoute("/")({
   component: Index,
@@ -22,6 +19,7 @@ interface LibraryPost {
   excerpt: string | null;
   banner_url: string | null;
   tags: string[];
+  category: string;
 }
 
 // ── Library preview section ──────────────────────────────────────────────────
@@ -46,9 +44,9 @@ function LibraryPreview() {
     <section id="library" className="mx-auto max-w-6xl scroll-mt-24 px-6 pb-20 pt-4">
       <div className="flex items-end justify-between">
         <SectionHeading
-          eyebrow="03 — LIBRARY"
-          title="Learn. Explore. Build."
-          subtitle="Guides, tutorials, and resources for builders."
+          eyebrow="LIBRARY"
+          title="Learn by building."
+          subtitle="Step-by-step guides with working demos you can copy."
         />
         <Link
           to="/library"
@@ -75,9 +73,7 @@ function LibraryPreview() {
                 />
               </div>
             ) : (
-              <div className="flex aspect-video w-full items-center justify-center bg-secondary">
-                <BookOpen size={28} className="text-muted-foreground/30" />
-              </div>
+              <LibraryArt category={post.category} slug={post.slug} className="aspect-video w-full" />
             )}
             <div className="p-5">
               <h3 className="font-display text-base font-semibold leading-snug group-hover:text-accent transition-colors">
@@ -153,22 +149,17 @@ function Index() {
 
   return (
     <>
-      <Hero />
-      <section id="creations" className="mx-auto max-w-6xl scroll-mt-24 px-6 pb-20 pt-12">
-        <SectionHeading
-          eyebrow="01 — CREATIONS"
-          title="Made to be experienced."
-          subtitle="More than files. More than pages. Every artifact is a world of its own."
-        />
+      <ProductHero />
+      <FeatureSections />
+      <AiSection />
+      <section id="creations" className="mx-auto max-w-6xl scroll-mt-24 px-6 pb-20 pt-4">
+        <SectionHeading eyebrow="CREATIONS" title="Made to be experienced." subtitle="A few things people build with Biswa." />
         <Gallery limit={6} />
       </section>
-      <UseCases />
       <LibraryPreview />
+      <PricingTeaser />
       <SecretKeeperTeaser />
-      <Capabilities />
-      <Studio />
-      <Publishing />
-      <AboutBlock />
+      <DeveloperBand />
     </>
   );
 }

@@ -1,7 +1,7 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { EmptyState } from '@/components/svg';
 import { useEffect, useState } from "react";
-import { Loader2, Plus, Trash2, ExternalLink } from "lucide-react";
+import { Loader2, Plus, Share2, Trash2, Workflow } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth";
 import { StudioShell } from "@/components/StudioShell";
@@ -13,6 +13,8 @@ interface DiagramMeta {
   title: string;
   created_at: string;
   updated_at: string;
+  node_count: number;
+  share_enabled: boolean;
 }
 
 interface QuotaInfo {
@@ -79,7 +81,7 @@ function DiagramsPage() {
         body: JSON.stringify({ title: "Untitled diagram" }),
       });
       if (res.error) { setError(res.error); return; }
-      window.location.href = `/diagrams/${res.id}/editor`;
+      void navigate({ to: '/diagram/$id', params: { id: res.id } });
     } catch {
       setError("Failed to create diagram");
     } finally {
@@ -163,19 +165,16 @@ function DiagramsPage() {
                 key={d.id}
                 className="group relative rounded-2xl border border-border bg-card p-5 transition-all hover:border-accent/50 hover:shadow-lg"
               >
-                <a
-                  href={`/diagrams/${d.id}/editor`}
-                  className="block"
-                >
-                  <div className="mb-3 flex items-start justify-between">
-                    <h3 className="font-display text-lg font-semibold truncate">{d.title || "Untitled"}</h3>
-                    <ExternalLink size={14} className="text-muted-foreground opacity-0 group-hover:opacity-100" />
+                <Link to="/diagram/$id" params={{ id: d.id }} className="block">
+                  <div className="mb-3 flex items-start gap-3 pr-6">
+                    <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-accent"><Workflow size={18} /></span>
+                    <div className="min-w-0">
+                      <h3 className="truncate font-display text-lg font-semibold">{d.title || "Untitled"}</h3>
+                      <p className="text-xs text-muted-foreground">{d.node_count} {d.node_count === 1 ? 'shape' : 'shapes'} · updated {formatDate(d.updated_at)}</p>
+                    </div>
                   </div>
-                  <div className="flex flex-col gap-1 text-xs text-muted-foreground">
-                    <span>Updated: {formatDate(d.updated_at)}</span>
-                    <span>Created: {formatDate(d.created_at)}</span>
-                  </div>
-                </a>
+                  {d.share_enabled && <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] text-emerald-600"><Share2 size={11} /> Shared link on</span>}
+                </Link>
                 <button
                   onClick={(e) => { e.preventDefault(); void deleteDiagram(d.id); }}
                   className="absolute right-3 top-3 rounded-lg p-2 text-muted-foreground opacity-0 transition-all hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100"

@@ -111,6 +111,24 @@ const draftHash = (pages, css, js) =>
 
 router.get('/openapi.json', (_req, res) => res.json(require('./services/integration-schema').openapi(C.SITE_URL)));
 
+/** Public integration catalogue for the developer docs page. */
+router.get('/integration', (_req, res) => {
+  const { tools, SCOPES, AI_INSTRUCTIONS } = require('./services/integration-schema');
+  res.set('Cache-Control', 'public, max-age=300').json({
+    siteUrl: C.SITE_URL,
+    mcpUrl: `${C.SITE_URL}/mcp`,
+    openapiUrl: `${C.SITE_URL}/api/openapi.json`,
+    oauth: {
+      metadata: `${C.SITE_URL}/.well-known/oauth-authorization-server`,
+      authorize: `${C.SITE_URL}/oauth/authorize`, token: `${C.SITE_URL}/oauth/token`, register: `${C.SITE_URL}/oauth/register`,
+    },
+    scopes: SCOPES,
+    tools: tools.map(t => ({ name: t.name, method: t.method, path: t.path, scope: t.scope, description: t.description,
+      readOnly: t.annotations.readOnlyHint, destructive: t.annotations.destructiveHint, inputSchema: t.inputSchema })),
+    instructions: AI_INSTRUCTIONS,
+  });
+});
+
 router.get('/config', (_req, res) =>
   res.json({
     base:             C.BASE,
@@ -317,13 +335,15 @@ router.get('/artifacts', requireDB, requireAuth, wrap(async (req, res) => {
 }));
 
 router.post('/artifacts', requireDB, requireAuth, userWrite(async (req, res, q, afterCommit) => {
+  // Validate input before checking quota, so errors explain the real problem.
+  const { name = 'Untitled', type = 'web' } = req.body || {};
+  if (typeof name !== 'string') return badRequest(res, 'name must be a string');
+  if (typeof type !== 'string' || !Object.hasOwn(TPL, type)) return badRequest(res, `Unknown artifact type "${type}". Use one of: ${Object.keys(TPL).join(', ')}`);
   const { limits } = await getEntitlements(req.uid, q);
   const maxArtifacts = limits.artifacts;
   const { rows: cnt } = await q('SELECT COUNT(*) AS n FROM artifacts WHERE user_id=$1', [req.uid]);
   if (Number(cnt[0].n) >= maxArtifacts) return badRequest(res, `Artifact limit reached (max ${maxArtifacts})`);
 
-  const { name = 'Untitled', type = 'web' } = req.body || {};
-  if (!TPL[type]) return badRequest(res, 'Unknown artifact type');
   const template = TPL[type]();
   const hash = draftHash(template.pages, template.css, template.js);
   const { rows } = await q(
@@ -343,23 +363,29 @@ router.get('/artifacts/:id', requireDB, requireAuth, requireUUID, wrap(async (re
 
 router.put('/artifacts/:id', requireDB, requireAuth, requireUUID, wrap(async (req, res) => {
   await artifactAccess(req.params.id, req.uid, 'write');
-  const { name, pages, css = '', js = '' } = req.body || {};
-  if (typeof name !== 'undefined' && typeof name !== 'string') return badRequest(res, 'Invalid name');
-  const isValidPages = Array.isArray(pages) && pages.length >= 1 && pages.length <= 30 &&
-    pages.every(p => p && /^[a-z0-9-]{1,40}\.html$/.test(p.n) && typeof p.h === 'string');
-  if (!isValidPages || new Set(pages.map(p => p.n)).size !== pages.length || typeof css !== 'string' || typeof js !== 'string') return badRequest(res, 'Invalid pages array');
+  // name, css and js are optional: omitted fields keep their current value.
+  const { name, pages, css, js } = req.body || {};
+  const problem = validateArtifactBody({ name, pages, css, js });
+  if (problem) return badRequest(res, problem);
+
+  const { rows: current } = await q('SELECT user_id,name,css,js FROM artifacts WHERE id=$1', [req.params.id]);
+  if (!current[0]) return badRequest(res, 'Artifact not found', 404);
+  const next = {
+    name: name === undefined ? current[0].name : (name.trim().slice(0, 80) || current[0].name),
+    css: css === undefined ? current[0].css : css,
+    js: js === undefined ? current[0].js : js,
+  };
 
   // Plan rule: maximum artifact size (owner's plan applies, also for editors).
-  const totalBytes = pages.reduce((s, p) => s + Buffer.byteLength(p.h), 0) + Buffer.byteLength(css) + Buffer.byteLength(js);
-  const { rows: ownerRow } = await q('SELECT user_id FROM artifacts WHERE id=$1', [req.params.id]);
-  const { limits } = await getEntitlements(ownerRow[0].user_id);
+  const totalBytes = pages.reduce((s, p) => s + Buffer.byteLength(p.h), 0) + Buffer.byteLength(next.css) + Buffer.byteLength(next.js);
+  const { limits } = await getEntitlements(current[0].user_id);
   if (totalBytes > limits.artifactKB * 1024) return badRequest(res, `Artifact too large (${Math.ceil(totalBytes / 1024)} KB; this plan allows ${limits.artifactKB} KB)`, 413);
 
   const cleanPages = pages.map(p => ({ n: p.n, h: p.h }));
-  const hash = draftHash(cleanPages, String(css), String(js));
+  const hash = draftHash(cleanPages, next.css, next.js);
   const { rowCount } = await q(
     `UPDATE artifacts SET name=$1,pages=$2,css=$3,js=$4,draft_hash=$5,updated_at=now() WHERE id=$6 AND (user_id=$7 OR EXISTS (SELECT 1 FROM artifact_collaborators WHERE artifact_id=artifacts.id AND user_id=$7 AND role='editor'))`,
-    [String(name || 'Untitled').slice(0, 80), JSON.stringify(cleanPages), String(css), String(js), hash, req.params.id, req.uid]
+    [next.name, JSON.stringify(cleanPages), next.css, next.js, hash, req.params.id, req.uid]
   );
   rowCount ? res.json({ ok: true }) : badRequest(res, 'Artifact not found', 404);
 }));
@@ -444,6 +470,28 @@ router.post('/artifacts/:id/unpublish', requireDB, requireAuth, requireUUID, wra
 }));
 
 // ── Version history ─────────────────────────────────────────────────────────
+
+const PAGE_NAME_RE = /^[a-z0-9-]{1,40}\.html$/;
+
+/** Validate an artifact update body; returns a precise message or null. */
+function validateArtifactBody({ name, pages, css, js }) {
+  if (name !== undefined && typeof name !== 'string') return 'name must be a string';
+  if (css !== undefined && typeof css !== 'string') return 'css must be a string';
+  if (js !== undefined && typeof js !== 'string') return 'js must be a string';
+  if (!Array.isArray(pages)) return 'pages must be an array of {"n": "<name>.html", "h": "<body HTML>"}';
+  if (pages.length < 1 || pages.length > 30) return 'pages must contain 1–30 pages';
+  const seen = new Set();
+  for (let i = 0; i < pages.length; i++) {
+    const p = pages[i];
+    if (!p || typeof p !== 'object') return `pages[${i}] must be an object with "n" and "h"`;
+    if (typeof p.n !== 'string' || !PAGE_NAME_RE.test(p.n)) return `pages[${i}].n must match ^[a-z0-9-]{1,40}\\.html$ (got ${JSON.stringify(p.n)})`;
+    if (typeof p.h !== 'string') return `pages[${i}].h must be a string of HTML`;
+    if (seen.has(p.n)) return `pages[${i}].n "${p.n}" is duplicated`;
+    seen.add(p.n);
+  }
+  if (!seen.has('index.html')) return 'pages must include index.html';
+  return null;
+}
 
 /** Artifacts that occupy a publish slot: live or awaiting first-publish review. */
 async function countPublished(query, uid) {

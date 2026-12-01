@@ -329,7 +329,9 @@ test('diagrams: CRUD, plan quota and watermark follow the plan', async () => {
   assert.equal((await dan.post('/api/diagrams', { title: 'over' })).status, 402);
   const id = created[0];
   assert.equal((await dan.put(`/api/diagrams/${id}`, { title: 'Renamed' })).body.title, 'Renamed');
-  assert.deepEqual((await dan.get(`/api/diagrams/${id}`)).body.data, { nodes: [{ id: 'a' }], edges: [] });
+  const stored = (await dan.get(`/api/diagrams/${id}`)).body.data;
+  assert.equal(stored.version, 2);
+  assert.equal(stored.nodes[0].id, 'a');
   assert.equal((await carol.get(`/api/diagrams/${id}`)).status, 404, 'diagrams are private');
   const editor = await fetch(`${BASE}/diagrams/${id}/editor`, { headers: { cookie: dan.cookie } });
   assert.equal(editor.status, 200);
@@ -355,5 +357,226 @@ test('library: admin authoring, drafts hidden from the public', async () => {
   const read = await anon.get(`/api/library/${slug}`);
   assert.equal(read.status, 200);
   assert.ok((await anon.get('/api/library?tag=news')).body.posts.some(p => p.slug === slug));
+  // Knowledge-base fields: Markdown format, category, demo link, filters and related posts.
+  const kb = await editor.post('/api/library', { title: 'KB guide', slug: `kb-${run}`, html_content: '# Hello\n\nMarkdown body', tags: ['news'],
+    published: true, category: 'tutorial', content_format: 'markdown', demo_url: `http://demo-${run}.localhost:3901` });
+  assert.equal(kb.status, 201, JSON.stringify(kb.body));
+  const byCat = await anon.get('/api/library?category=tutorial');
+  assert.ok(byCat.body.posts.some(p => p.slug === `kb-${run}`));
+  assert.ok(byCat.body.categories.tutorial >= 1);
+  assert.ok(!(await anon.get('/api/library?category=ideas')).body.posts.some(p => p.slug === `kb-${run}`));
+  const kbRead = await anon.get(`/api/library/kb-${run}`);
+  assert.equal(kbRead.body.post.content_format, 'markdown');
+  assert.ok(kbRead.body.related.some(r => r.slug === slug), 'posts sharing a tag are related');
+  assert.equal((await editor.post('/api/library', { title: 'x', slug: `x2-${run}`, html_content: 'x', tags: [], published: true, category: 'nope' })).status, 400);
+  assert.ok((await anon.get(`/api/library?q=${encodeURIComponent('KB gui')}`)).body.posts.some(p => p.slug === `kb-${run}`));
+  await editor.del(`/api/library/${kb.body.post.id}`);
   assert.equal((await editor.del(`/api/library/${draft.body.post.id}`)).status, 200);
+});
+
+// ── MCP connectors (Claude / ChatGPT) ───────────────────────────────────────
+
+/** Connect `user` as an AI app via dynamic registration + PKCE; returns an MCP caller. */
+async function connectApp(user, scopes) {
+  const reg = await fetch(BASE + '/oauth/register', { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ client_name: 'Test Assistant', redirect_uris: ['http://localhost:7777/callback'] }) }).then(r => r.json());
+  assert.match(reg.client_id, /^mcp_/);
+  assert.equal(reg.client_secret, undefined, 'public client gets no secret');
+  const verifier = crypto.randomBytes(32).toString('hex');
+  const params = { client_id: reg.client_id, redirect_uri: 'http://localhost:7777/callback', response_type: 'code', state: 's',
+    code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256' };
+  const approved = await user.post('/api/oauth/authorize', { ...params, approve: true, scopes });
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  const code = new URL(approved.body.redirect).searchParams.get('code');
+  const token = await fetch(BASE + '/oauth/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: params.redirect_uri, code_verifier: verifier, client_id: reg.client_id }) })
+    .then(r => r.json());
+  assert.ok(token.access_token, JSON.stringify(token));
+  let n = 0;
+  const rpc = async (method, params2) => {
+    const r = await fetch(BASE + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token.access_token}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: ++n, method, params: params2 }) });
+    return r.json();
+  };
+  const call = async (name, args) => {
+    const out = (await rpc('tools/call', { name, arguments: args })).result;
+    return { ...out, data: out.isError ? null : JSON.parse(out.content[0].text) };
+  };
+  return { rpc, call, token: token.access_token, clientId: reg.client_id };
+}
+
+test('MCP: discovery, dynamic registration, PKCE, scoped tools, create/update notes, diagrams and artifacts', async () => {
+  const unauth = await fetch(BASE + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }) });
+  assert.equal(unauth.status, 401);
+  assert.match(unauth.headers.get('www-authenticate'), /resource_metadata=".*\/\.well-known\/oauth-protected-resource\/mcp"/);
+  const prm = await fetch(BASE + '/.well-known/oauth-protected-resource/mcp').then(r => r.json());
+  assert.ok(prm.resource.endsWith('/mcp'));
+  const asm = await fetch(BASE + '/.well-known/oauth-authorization-server').then(r => r.json());
+  assert.ok(asm.registration_endpoint.endsWith('/oauth/register'));
+  assert.ok(asm.token_endpoint_auth_methods_supported.includes('none'));
+
+  // Public clients must use PKCE.
+  const reg = await fetch(BASE + '/oauth/register', { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ client_name: 'NoPKCE', redirect_uris: ['https://evil.example/cb'] }) }).then(r => r.json());
+  const noPkce = await alice.post('/api/oauth/authorize', { client_id: reg.client_id, redirect_uri: 'https://evil.example/cb', approve: true });
+  assert.equal(noPkce.status, 400);
+  assert.match(noPkce.body.error, /PKCE/);
+  const badReg = await fetch(BASE + '/oauth/register', { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ redirect_uris: ['http://evil.example/cb'] }) });
+  assert.equal(badReg.status, 400, 'plain-http redirect URIs are rejected');
+
+  const app = await connectApp(alice, ['artifacts:read', 'artifacts:write', 'notes:read', 'notes:write', 'diagrams:read', 'diagrams:write']);
+  const init = await app.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
+  assert.equal(init.result.protocolVersion, '2025-06-18');
+  assert.match(init.result.instructions, /only see and change this user's own/);
+  const names = (await app.rpc('tools/list')).result.tools.map(t => t.name);
+  assert.ok(names.includes('create_diagram') && names.includes('update_notebook'));
+  assert.ok(!names.includes('publish_artifact'), 'tools outside the granted scopes are hidden');
+
+  const art = await app.call('create_artifact', { name: 'From Claude' });
+  assert.equal(art.isError, false, JSON.stringify(art));
+  const upd = await app.call('update_artifact', { id: art.data.id, name: 'From Claude', pages: [{ n: 'index.html', h: '<h1>Made by AI</h1>' }], css: '', js: '' });
+  assert.equal(upd.isError, false, JSON.stringify(upd));
+  assert.match(JSON.stringify((await app.call('get_artifact', { id: art.data.id })).data.pages), /Made by AI/);
+  const pub = await app.call('publish_artifact', { id: art.data.id, subdomain: `ai-${run}` });
+  assert.equal(pub.isError, true, 'publishing needs the publish permission');
+
+  const nb = await app.call('create_notebook', { title: 'AI notes' });
+  const nbSaved = await app.call('update_notebook', { id: nb.data.notebook.id, title: 'AI notes', slug: nb.data.notebook.slug, body: '# Hello from MCP', revision: nb.data.notebook.revision });
+  assert.equal(nbSaved.isError, false, JSON.stringify(nbSaved));
+  assert.equal((await alice.get(`/api/notes/notebooks/${nb.data.notebook.id}`)).body.notebook.body, '# Hello from MCP');
+
+  const dg = await app.call('create_diagram', { title: 'AI diagram', data: { nodes: [{ id: 'a', label: 'API', x: 0, y: 0 }], edges: [] } });
+  assert.equal(dg.isError, false, JSON.stringify(dg));
+  await app.call('update_diagram', { id: dg.data.id, title: 'AI diagram v2' });
+  assert.equal((await alice.get(`/api/diagrams/${dg.data.id}`)).body.title, 'AI diagram v2');
+  const badArgs = await app.call('get_artifact', { id: '../../secrets' });
+  assert.equal(badArgs.isError, true);
+
+  const conns = await alice.get('/api/connections');
+  assert.ok(conns.body.connections.some(c => c.clientId === app.clientId));
+  assert.equal((await alice.del(`/api/connections/${app.clientId}`)).status, 200);
+  const after = await fetch(BASE + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${app.token}` },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/list' }) });
+  assert.equal(after.status, 401, 'disconnecting revokes access immediately');
+  alice.mcpIds = { artifact: art.data.id, notebook: nb.data.notebook.id, diagram: dg.data.id };
+});
+
+// ── Tenant isolation: another user can never touch alice's studio ────────────
+
+test('isolation: a different user cannot read or change another user’s data (cookie, token, MCP)', async () => {
+  const eve = await signup('eve');
+  const { artifact, notebook, diagram } = alice.mcpIds;
+  const secret = (await alice.post('/api/secrets', { name: `ISO_${run}`, value: 'top-secret' })).body.secret.id;
+  const versions = (await alice.get(`/api/artifacts/${artifact}/versions`)).body.versions;
+  const before = JSON.stringify([(await alice.get(`/api/artifacts/${artifact}`)).body.pages,
+    (await alice.get(`/api/notes/notebooks/${notebook}`)).body.notebook.body, (await alice.get(`/api/diagrams/${diagram}`)).body.title]);
+
+  const page = [{ n: 'index.html', h: 'pwned' }];
+  const attempts = [
+    ['GET', `/api/artifacts/${artifact}`], ['PUT', `/api/artifacts/${artifact}`, { name: 'x', pages: page, css: '', js: '' }],
+    ['DELETE', `/api/artifacts/${artifact}`], ['POST', `/api/artifacts/${artifact}/publish`, { subdomain: `eve-${run}` }],
+    ['POST', `/api/artifacts/${artifact}/unpublish`], ['POST', `/api/artifacts/${artifact}/revert`],
+    ['GET', `/api/artifacts/${artifact}/versions`], ['GET', `/api/artifacts/${artifact}/ai/messages`],
+    ['POST', `/api/artifacts/${artifact}/ai`, { prompt: 'x' }], ['GET', `/api/artifacts/${artifact}/comments`],
+    ['POST', `/api/artifacts/${artifact}/comments`, { body: 'x' }], ['GET', `/api/artifacts/${artifact}/collaborators`],
+    ['POST', `/api/artifacts/${artifact}/collaborators`, { identifier: 'bob' }], ['POST', `/api/artifacts/${artifact}/transfer`, { identifier: 'eve' }],
+    ['GET', `/api/notes/notebooks/${notebook}`], ['PUT', `/api/notes/notebooks/${notebook}`, { title: 'x', slug: 'x', body: 'pwned', revision: 1 }],
+    ['DELETE', `/api/notes/notebooks/${notebook}`], ['POST', `/api/notes/notebooks/${notebook}/publish`, { revision: 1 }],
+    ['GET', `/api/diagrams/${diagram}`], ['PUT', `/api/diagrams/${diagram}`, { title: 'pwned' }], ['DELETE', `/api/diagrams/${diagram}`],
+    ['GET', `/api/secrets/${secret}/value`], ['PUT', `/api/secrets/${secret}`, { value: 'x' }], ['DELETE', `/api/secrets/${secret}`],
+  ];
+  if (versions[0]) attempts.push(['POST', `/api/artifacts/${artifact}/versions/${versions[0].id}/restore`]);
+  const call = { GET: eve.get, PUT: eve.put, POST: eve.post, DELETE: eve.del };
+  for (const [method, p, body] of attempts) {
+    const r = await call[method](p, body);
+    // 429 = the per-IP publish rate limit fired first; the attempt is still refused.
+    assert.ok([403, 404, 429].includes(r.status), `${method} ${p} returned ${r.status}`);
+  }
+  // Lists only ever show the caller's own items.
+  assert.ok(!(await eve.get('/api/artifacts')).body.items.some(a => a.id === artifact));
+  assert.ok(!(await eve.get('/api/diagrams')).body.diagrams.some(d => d.id === diagram));
+  assert.equal((await eve.get('/api/secrets')).body.secrets.length, 0);
+
+  // Same through eve's own AI connection: tools act on eve's data only.
+  const eveApp = await connectApp(eve, ['artifacts:read', 'artifacts:write', 'notes:read', 'notes:write', 'diagrams:read', 'diagrams:write']);
+  for (const [name, args] of [['get_artifact', { id: artifact }], ['update_artifact', { id: artifact, pages: page }], ['delete_artifact', { id: artifact }],
+    ['get_notebook', { id: notebook }], ['update_notebook', { id: notebook, title: 'x', slug: 'x', body: 'pwned', revision: 1 }],
+    ['get_diagram', { id: diagram }], ['update_diagram', { id: diagram, title: 'pwned' }], ['delete_diagram', { id: diagram }]]) {
+    const r = await eveApp.call(name, args);
+    assert.equal(r.isError, true, `${name} must fail for another user's id`);
+  }
+  assert.ok(!(await eveApp.call('list_artifacts', {})).data.items.some(a => a.id === artifact));
+
+  const after = JSON.stringify([(await alice.get(`/api/artifacts/${artifact}`)).body.pages,
+    (await alice.get(`/api/notes/notebooks/${notebook}`)).body.notebook.body, (await alice.get(`/api/diagrams/${diagram}`)).body.title]);
+  assert.equal(after, before, 'alice’s data is unchanged');
+  assert.equal((await alice.get(`/api/secrets/${secret}/value`)).body.value, 'top-secret');
+});
+
+test('MCP report fixes: update_artifact keeps name/css/js, precise page errors, type list', async () => {
+  const frank = await signup('frank');
+  const { id } = (await frank.post('/api/artifacts', { name: 'Keep my name', type: 'web' })).body;
+  await frank.put(`/api/artifacts/${id}`, { name: 'Keep my name', pages: [{ n: 'index.html', h: 'v1' }], css: 'body{}', js: 'let a=1' });
+  assert.equal((await frank.put(`/api/artifacts/${id}`, { pages: [{ n: 'index.html', h: 'v2' }] })).status, 200);
+  const art = (await frank.get(`/api/artifacts/${id}`)).body;
+  assert.equal(art.name, 'Keep my name');
+  assert.equal(art.css, 'body{}');
+  assert.equal(art.js, 'let a=1');
+  const bad = await frank.put(`/api/artifacts/${id}`, { pages: [{ n: 'index.html', h: 'x' }, { n: 'About Page.HTML', h: 'x' }] });
+  assert.match(bad.body.error, /pages\[1\]\.n must match/);
+  assert.match((await frank.put(`/api/artifacts/${id}`, { pages: [{ n: 'about.html', h: 'x' }] })).body.error, /index\.html/);
+  assert.match((await frank.post('/api/artifacts', { name: 'x', type: 'nope' })).body.error, /web, doc, slide/);
+  const badDiagram = await alice.post('/api/diagrams', { title: 'bad', data: { nodes: [{ id: 'a', shape: 'icon', icon: 'toaster' }] } });
+  assert.equal(badDiagram.status, 400);
+  assert.match(badDiagram.body.error, /must be one of/);
+});
+
+test('diagram share links: off by default, public read-only view, watermark on free, disable revokes', async () => {
+  const gina = await signup('gina');
+  const d = (await gina.post('/api/diagrams', { title: 'Shared net', data: { nodes: [
+    { id: 'r', shape: 'icon', icon: 'router', label: 'Router', x: 0, y: 0, meta: { ip: '10.0.0.1', notes: 'private note' } }], edges: [] } })).body;
+  const info = (await gina.get(`/api/diagrams/${d.id}`)).body;
+  assert.equal(info.share.enabled, false);
+  assert.equal(info.watermark, true, 'free plan is watermarked');
+  const on = await gina.put(`/api/diagrams/${d.id}/share`, { enabled: true, allowDownload: true });
+  assert.equal(on.status, 200);
+  const shareId = on.body.url.split('/d/')[1];
+  const anon = client();
+  const view = await anon.get(`/api/public/diagrams/${shareId}`);
+  assert.equal(view.status, 200);
+  assert.equal(view.body.title, 'Shared net');
+  assert.equal(view.body.watermark, true);
+  assert.equal(view.body.data.nodes[0].meta.notes, undefined, 'private notes are not exposed publicly');
+  assert.equal(JSON.stringify(view.body).includes(gina.id), false, 'owner identity is not exposed');
+  assert.equal((await eveLike().put(`/api/diagrams/${d.id}/share`, { enabled: true })).status, 401);
+  await gina.put(`/api/diagrams/${d.id}/share`, { enabled: false });
+  assert.equal((await anon.get(`/api/public/diagrams/${shareId}`)).status, 404, 'turning sharing off kills the link');
+  await grantPlan(gina.id, 'creator');
+  await gina.put(`/api/diagrams/${d.id}/share`, { enabled: true });
+  assert.equal((await anon.get(`/api/public/diagrams/${shareId}`)).body.watermark, false, 'paid plans have no watermark');
+});
+function eveLike() { return client(); }
+
+test('device sign-in: link + code, approval in the browser, token captured by polling', async () => {
+  const start = await fetch(BASE + '/oauth/device_authorization', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: 'biswa-cli' }) }).then(r => r.json());
+  assert.match(start.user_code, /^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+  assert.ok(start.verification_uri_complete.endsWith(`/device?code=${start.user_code}`));
+  const poll = () => fetch(BASE + '/oauth/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: start.device_code, client_id: 'biswa-cli' }) }).then(r => r.json());
+  assert.equal((await poll()).error, 'authorization_pending');
+  const lookup = await alice.get(`/api/oauth/device?code=${start.user_code.toLowerCase().replace('-', '')}`);
+  assert.equal(lookup.status, 200, 'codes are case/dash-insensitive');
+  assert.equal(lookup.body.client.name, 'Biswa MCP connector');
+  assert.equal((await alice.post('/api/oauth/device', { code: start.user_code, approve: true, scopes: ['notes:read'] })).status, 200);
+  await new Promise(r => setTimeout(r, 4100)); // respect the polling interval
+  const tok = await poll();
+  assert.ok(tok.access_token, JSON.stringify(tok));
+  assert.equal(tok.scope, 'notes:read');
+  assert.equal((await poll()).error, 'invalid_grant', 'device codes are single-use');
+  const r = await fetch(BASE + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tok.access_token}` },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }).then(x => x.json());
+  assert.deepEqual(r.result.tools.map(t => t.name).sort(), ['get_notebook', 'get_workspace', 'list_notebooks']);
+  assert.equal((await alice.post('/api/oauth/device', { code: start.user_code, approve: true })).status, 404, 'used codes cannot be re-approved');
 });

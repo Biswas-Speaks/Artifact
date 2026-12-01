@@ -1,5 +1,6 @@
 import { CollaborationPanel } from '@/components/CollaborationPanel';
 import { request } from '@/lib/api';
+import { siteHost, siteUrl, useSiteConfig } from '@/lib/site';
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, useCallback, useRef } from "react";
 import {
@@ -152,6 +153,7 @@ const EXAMPLE_PROMPTS = [
 /* ══════════════════════════════════════════════════════════════════════ */
 
 function Editor() {
+  const site = useSiteConfig();
   const { slug } = Route.useParams();
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
@@ -226,6 +228,7 @@ function Editor() {
       setRenamingPageIdx(null);
 
       if (newName === oldName) return;
+      if (oldName === 'index.html') { setSaveMsg('index.html is the home page and cannot be renamed'); return; }
       if (!/^[a-z0-9-]{1,40}\.html$/.test(newName) || artifact.pages.some((p, i) => i !== renamingPageIdx && p.n === newName)) {
         setSaveMsg('Use a unique lowercase filename ending in .html'); return;
       }
@@ -594,9 +597,9 @@ function Editor() {
         )}
 
         {a.subdomain && isPublished && (
-          <a href={`https://${a.subdomain}.biswa.io`} target="_blank" rel="noreferrer"
+          <a href={siteUrl(a.subdomain, site)} target="_blank" rel="noreferrer"
             className="flex items-center gap-1 font-mono text-xs text-accent hover:underline">
-            <Globe size={11} />{a.subdomain}.biswa.io
+            <Globe size={11} />{siteHost(a.subdomain, site)}
           </a>
         )}
 
@@ -815,7 +818,7 @@ function Editor() {
             <span className="size-2.5 rounded-full bg-shape-yellow" />
             <span className="size-2.5 rounded-full bg-shape-mint" />
             <span className="ml-3 font-mono text-xs text-muted-foreground">
-              {a.subdomain && isPublished ? `${a.subdomain}.biswa.io` : "preview"}
+              {a.subdomain && isPublished ? `${siteHost(a.subdomain, site)}` : "preview"}
             </span>
           </div>
           <div className="flex flex-1 overflow-auto items-start justify-center p-3">
@@ -973,7 +976,7 @@ function Editor() {
                   onChange={e => setPubSubdomain(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))}
                   placeholder="my-site" maxLength={40}
                   className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-sm outline-none" />
-                <span className="shrink-0 border-l border-input bg-secondary px-3 py-2.5 text-xs text-muted-foreground">.biswa.io</span>
+                <span className="shrink-0 border-l border-input bg-secondary px-3 py-2.5 text-xs text-muted-foreground">.{site.base}</span>
               </div>
               {pubSubdomain.length >= 3 && (
                 <p className={`mt-1 flex items-center gap-1 text-xs ${

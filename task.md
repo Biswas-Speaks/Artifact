@@ -2,9 +2,10 @@
 
 ## STATUS — 2026-12-01 (final) — read this first
 
-**All code work is complete.** Everything below that is still unchecked is
-marked **BLOCKED** and needs something only the operator can provide: the
-original encryption key, real service credentials, or the real domain/clients.
+**All requested code work is complete.** What is still unchecked needs the
+owner: one product decision (onboarding survey, under "Pending — needs a
+decision"), or **BLOCKED** items that need the original encryption key, real
+service credentials, or the real domain/clients.
 Older sections further down are kept as history; every one of their checkboxes
 has been reconciled against code and test evidence (ticked, or marked BLOCKED).
 
@@ -13,8 +14,8 @@ has been reconciled against code and test evidence (ticked, or marked BLOCKED).
 | Check | Result |
 |---|---|
 | `node scripts/check-syntax.js` (server, scripts, tests, shared) | passed |
-| `npm test` — unit/regression (mocked DB) | **37 passed**, 0 failed |
-| `npm run test:e2e` — live server + real PostgreSQL 16 (`biswa_verify`) | **15/15 passed** |
+| `npm test` — unit/regression (mocked DB) | **39 passed**, 0 failed |
+| `npm run test:e2e` — live server + real PostgreSQL 16 (`biswa_verify`) | **20/20 passed** |
 | `npm --prefix frontend run typecheck` / `build` | passed |
 | Schema migration on empty DB and re-run on existing DB | clean, additive only |
 | Headless Chromium (desktop 1440px + phone 390px) | studio, pricing, settings, notes, AFFiNE editor (light/dark), editor autosave, preview page links, OAuth consent, diagram exports — no console errors |
@@ -30,6 +31,144 @@ Keeper validation; email change re-verification; session revocation on password
 change; admin moderation with quota; OAuth (consent, PKCE, single-use codes,
 refresh rotation, scopes); diagrams (quota, watermark, privacy, editor page);
 library (admin authoring, drafts hidden).
+
+### Completed 2026-12-02 (round 3) — homepage, Library knowledge base, plan comparison
+
+- **New homepage:** animated product hero (code editor typing into a live
+  preview, a diagram wiring itself, an AI assistant reply; reduced-motion aware),
+  feature sections for Artifacts / Notes / Diagrams with their own
+  illustrations, "Works with Claude & ChatGPT" band with a mock conversation,
+  creations gallery, Library preview with category art, pricing teaser (live
+  plan data), Secret Keeper teaser and a developer band. Old sections
+  (UseCases, Capabilities, Studio, Publishing, AboutBlock, 3D Hero) are no
+  longer on the page; their component files are kept.
+- **Library → knowledge base:** categories (guide, tutorial, integration,
+  ideas, news) with counts, search, tag filters (`/library?tag=…`), featured
+  post, reading time, custom SVG category banners, related posts. Posts can be
+  **Markdown** (shared safe renderer, code blocks with copy buttons) or HTML
+  (sandboxed iframe, now allowing forms), and can embed a **live demo** artifact.
+  Admin editor gained category / format / demo-link fields and a Markdown preview.
+  New columns `library_posts.category`, `content_format`, `demo_url` (additive).
+- **Bug fixed:** the article route was nested under the Library list page with
+  no `<Outlet/>`, so `/library/<slug>` did not render the article. Route moved
+  to `library_.$slug.tsx` (same URL).
+- **Example content** — `npm run seed:library -- --owner <admin>` (idempotent):
+  "Save form responses to Google Sheets (no backend)" tutorial with the Apps
+  Script, form code, deploy steps, honeypot and security tips; the live
+  `sheet-form` demo artifact (works in demo mode until a SCRIPT_URL is set);
+  "12 things to build with a Google Sheet backend"; "Connect Claude or ChatGPT";
+  "Publish your first artifact"; "Draw and share a network diagram".
+- **Pricing:** full side-by-side plan comparison table (every quota and plan
+  rule, plus diagram share links, PDF export, watermark-free exports, AI
+  connections and API tokens); sticky first column, scrolls on phones.
+- Evidence: `npm test` 39 passed; `npm run test:e2e` 20/20 passed (library
+  scenario extended for categories, Markdown, related posts, search and
+  validation); headless Chromium desktop + mobile: homepage (after animations),
+  Library index, tutorial article with the embedded live demo form submitted in
+  demo mode, pricing comparison — no console errors. Seeded and running on the
+  demo instance.
+
+### Pending — needs a decision from the owner
+
+- [ ] **Onboarding survey** (first-run "what are you building?" → right
+  template). Needs a small answers table and a decision on what to learn from it
+  (e.g. goal, role/use, how they heard about Biswa) and whether answers are used
+  only for personalisation or also for analytics.
+
+### Completed 2026-12-02 (round 2) — MCP test report fixes, sign-in link, new diagram editor
+
+Fixes from the user's live MCP test report:
+- `update_artifact` without `name` renamed the artifact to "Untitled"; also
+  found that omitted `css`/`js` were wiped. All three now keep their current
+  value when omitted.
+- Page validation errors are precise (`pages[1].n must match ^[a-z0-9-]{1,40}\.html$ (got "About Page.HTML")`,
+  duplicate names, missing `index.html`); the editor blocks renaming index.html.
+- `create_artifact` lists allowed types (enum `web|doc|slide`); type is
+  validated before the quota check; `__proto__`-style types no longer 500.
+- Diagram data: strict version-2 schema (`server/services/diagram-schema.js`,
+  catalogue `shared/diagram-catalog.json`): 12 shapes, 30 icons, styles,
+  arrows, routing, hex colours, limits; unknown values rejected with the exact
+  field and allowed list; legacy diagrams converted. MCP tool docs list them.
+- jsPDF no longer loaded from cdnjs: bundled `jspdf@4.2.1`, lazy-loaded.
+
+Easy MCP sign-in (sign-in link, token captured automatically):
+- OAuth device flow (RFC 8628): `/oauth/device_authorization`, device-code
+  grant, `/device` approval page with permission picker, built-in public
+  client `biswa-cli`, single-use codes, `slow_down` handling.
+- Local adapter `scripts/mcp-server.js`: without a token it exposes
+  `sign_in`/`check_sign_in`; the link is approved in the browser and the token
+  is captured, saved (`~/.config/biswa/credentials.json`, mode 600),
+  refreshed, and `notifications/tools/list_changed` is sent. CLI:
+  `login | status | logout`. Verified live against the demo server.
+- Settings → Connect panel: new "Other apps" tab with the local config.
+
+Diagram editor rebuilt (old server-rendered CCTV editor removed;
+`/diagrams/:id/editor` now 301-redirects to `/diagram/:id`):
+- In-app React editor: pan/zoom, grid, snap, palette search, drag-and-drop,
+  port-drag connections, resize, multi-select (Shift / box), align, inline
+  label editing, properties for nodes (shape, icon, size, colours, IP/model/
+  link/notes) and links (label, style, arrows, routing, colour, reverse),
+  undo/redo (100), copy/paste/duplicate, keyboard shortcuts, 4 templates,
+  autosave with status, JSON import, responsive panels.
+- Exports: PDF, PNG (2×), SVG, JSON — all drawn by the same SVG renderer.
+- Sharing: public read-only link (off by default), allow-downloads toggle,
+  embed code; viewer at `/d/:shareId` with pan/zoom; private notes and owner
+  identity never exposed; disabling the link revokes it.
+- Free plan: watermark on canvas, exports and shared views (server-decided).
+- Dropped: the old editor's CCTV bandwidth/PoE calculator (camera/NVR icons
+  remain).
+
+Evidence: `npm test` **39 passed**; `npm run test:e2e` **20/20 passed** (adds
+report fixes, diagram sharing + watermark, device sign-in); headless Chromium:
+template apply, drag-connect, autosave, PDF/PNG/SVG/JSON downloads, share
+toggle + public view, device page, free-plan watermark (also inside the SVG
+export), mobile layout — no console errors.
+
+### Completed 2026-12-02 — AI connectors, developer docs, isolation, animated cards
+
+- **Hosted MCP server** `POST /mcp` (Streamable HTTP, protocol 2025-06-18 with
+  2025-03-26/2024-11-05 fallback, stateless JSON). Claude (web/desktop/Code)
+  and ChatGPT connect by pasting one URL. Tools: artifacts, notebooks,
+  workspace, **diagrams** (new) and usage — 23 tools, each bound to one scope.
+  Tool calls are dispatched in-process to the normal REST routes with the
+  caller's token (`services/internal-request.js`), so ownership, quotas, plan
+  rules and revision checks are enforced in exactly one place.
+- **OAuth 2.1 for connectors:** RFC 9728 protected-resource metadata, RFC 8414
+  metadata, RFC 7591 dynamic client registration (`oauth_clients` table),
+  PKCE mandatory for public clients, user-selectable permissions on the consent
+  screen (publish off by default; self-registered apps flagged with their
+  return host), connected-apps API (`/api/connections`) with instant disconnect.
+- **Single source of truth:** `integration-schema.js` now drives the OpenAPI
+  schema, MCP tools, stdio adapter, developer docs and the **API-token
+  allowlist** (derived from the tool list — tokens can reach nothing else).
+  New scopes `diagrams:read`/`diagrams:write`.
+- **AI instructions** (read-before-write, revision handling, confirm before
+  publish/delete, respect limits, never ask for secrets) sent as MCP
+  `instructions`, in OpenAPI, and shown on the developer page.
+- **Developer docs:** in-app `/developers` (live catalogue from
+  `GET /api/integration`; nav + footer links) and `docs/DEVELOPERS.md`
+  (generated tool table).
+- **Settings → Connect Claude & ChatGPT** panel: MCP URL + copy, per-assistant
+  steps, connected apps with permissions, last use and Disconnect.
+- **Isolation verified:** new e2e scenario — a second user attempts 25
+  cookie/API operations and 8 MCP tool calls on another user's artifact,
+  notebook, diagram, secret, versions, AI history, comments, collaborators and
+  transfer: all refused (403/404); lists never show foreign items; victim data
+  verified unchanged.
+- **Animated artifact cards:** custom SVG thumbnail per artifact (4 layouts,
+  palette from id, draw-in lines, floating shapes with hover parallax, blinking
+  caret, pulsing LIVE / edited pill, dashed outline for drafts;
+  prefers-reduced-motion respected).
+- **Bug fixed:** published-site links were hard-coded to `*.biswa.io`; now use
+  the configured domain/protocol/port (`frontend/src/lib/site.ts`).
+- Evidence: `npm test` **40 passed**; `npm run test:e2e` **17/17 passed**
+  (adds MCP connector flow and isolation scenarios); typecheck/build passed;
+  headless Chromium checks of cards (desktop/mobile/hover), connect panel,
+  developer page and consent screen with no console errors; server
+  `npm audit` 0 vulnerabilities.
+- Still BLOCKED (needs public HTTPS domain): connecting a real Claude.ai /
+  ChatGPT connector to the hosted MCP URL. Both require the server to be
+  reachable from the internet over HTTPS.
 
 ### Completed in the final pass (this request)
 
