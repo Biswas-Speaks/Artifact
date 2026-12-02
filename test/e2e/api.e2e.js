@@ -247,6 +247,234 @@ test('changing email requires re-verification (no admin takeover)', async () => 
   assert.equal(pub.body.code, 'EMAIL_UNVERIFIED');
 });
 
+test('profile: optional details, private phone, picture upload is byte-checked and served inertly', async () => {
+  const dave = await signup('dave');
+  const email = `dave${run}@e2e.test`;
+  const bad = await dave.put('/api/settings/profile', { full_name: 'Dave', email, website: 'javascript:alert(1)' });
+  assert.equal(bad.status, 400);
+  assert.equal((await dave.put('/api/settings/profile', { full_name: 'Dave', email, phone: 'call me' })).status, 400);
+  const ok = await dave.put('/api/settings/profile', {
+    full_name: '  Dave ‮ Smith ', email, bio: 'Makes things', phone: '+91 98765 43210',
+    company: 'ACME', location: 'Pune', website: 'dave.dev',
+  });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal(ok.body.full_name, 'Dave Smith');
+  assert.equal(ok.body.phone, '+919876543210');
+  assert.equal(ok.body.website, 'https://dave.dev/');
+  assert.equal(ok.body.email_verified, true, 'same email keeps verification');
+  // An older client that only sends name + email leaves the details alone.
+  const old = await dave.put('/api/settings/profile', { full_name: 'Dave Smith', email });
+  assert.equal(old.body.company, 'ACME');
+  assert.equal((await dave.get('/api/me')).body.user.bio, 'Makes things');
+
+  const raw = (body, type = 'image/png', cookie = dave.cookie) =>
+    fetch(`${BASE}/api/settings/avatar`, { method: 'PUT', headers: { 'content-type': type, cookie }, body });
+  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'), Buffer.alloc(64, 1)]);
+  const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+  assert.equal((await raw(svg, 'image/svg+xml')).status, 415, 'SVG refused');
+  assert.equal((await raw(svg, 'image/png')).status, 415, 'declared type is not trusted');
+  assert.equal((await raw(Buffer.alloc(400 * 1024, 0xff), 'image/jpeg')).status, 413, 'size limit');
+  assert.equal((await raw(png, 'image/png', '')).status, 401, 'sign-in required');
+  const up = await raw(png);
+  assert.equal(up.status, 200);
+  const { avatar_version: v } = await up.json();
+  assert.equal(v, 1);
+
+  const served = await fetch(`${BASE}/api/avatars/${dave.id}?v=${v}`);
+  assert.equal(served.status, 200);
+  assert.equal(served.headers.get('content-type'), 'image/png');
+  assert.equal(served.headers.get('x-content-type-options'), 'nosniff');
+  assert.match(served.headers.get('content-security-policy'), /default-src 'none'/);
+  assert.match(served.headers.get('cache-control'), /immutable/);
+  assert.deepEqual(Buffer.from(await served.arrayBuffer()), png);
+  assert.equal((await fetch(`${BASE}/api/avatars/${alice.id}`)).status, 404, 'no picture → 404');
+  assert.equal((await fetch(`${BASE}/api/avatars/not-a-uuid`)).status, 404);
+
+  // Phone stays private: other users never receive it.
+  const { rows } = await db.query('SELECT phone FROM users WHERE id=$1', [dave.id]);
+  assert.equal(rows[0].phone, '+919876543210');
+  assert.equal((await alice.get('/api/me')).body.user.phone, '');
+
+  const del = await dave.del('/api/settings/avatar');
+  assert.equal(del.status, 200);
+  assert.equal((await dave.get('/api/me')).body.user.avatar_version, 0);
+  assert.equal((await fetch(`${BASE}/api/avatars/${dave.id}`)).status, 404);
+});
+
+test('contact form: saved, honeypot ignored, validated; admin inbox; policy pages served', async () => {
+  const anon = client();
+  const msg = { name: 'Visitor', email: `visitor${run}@e2e.test`, topic: 'billing', message: `Question about my payment ${run}` };
+  const sent = await anon.post('/api/contact', msg);
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  assert.match(sent.body.reference, /^[0-9A-F]{8}$/);
+  assert.equal((await anon.post('/api/contact', { ...msg, topic: 'nope' })).status, 400);
+  assert.equal((await anon.post('/api/contact', { ...msg, message: 'short' })).status, 400);
+  const bot = await anon.post('/api/contact', { ...msg, message: `bot ${run} spam spam`, company_site: 'http://spam' });
+  assert.equal(bot.status, 200, 'bots get a quiet success');
+  const { rows } = await db.query('SELECT message,ip_hash,user_id FROM contact_messages WHERE email=$1', [msg.email]);
+  assert.equal(rows.length, 1, 'honeypot submission not stored');
+  assert.match(rows[0].ip_hash, /^[0-9a-f]{32}$/, 'IP stored only as a hash');
+  assert.equal(rows[0].user_id, null);
+
+  // Signed-in senders are linked to their account.
+  await alice.post('/api/contact', { ...msg, email: `alice-c${run}@e2e.test`, message: `From alice ${run} here` });
+  const { rows: linked } = await db.query('SELECT user_id FROM contact_messages WHERE email=$1', [`alice-c${run}@e2e.test`]);
+  assert.equal(linked[0].user_id, alice.id);
+
+  assert.equal((await alice.get('/api/admin/contact')).status, 403, 'inbox is admin-only');
+  const admin = await signup('inbox');
+  await db.query("UPDATE users SET role='admin',is_admin=TRUE WHERE id=$1", [admin.id]);
+  const inbox = await admin.get('/api/admin/contact?status=new');
+  const mine = inbox.body.messages.find(m => m.email === msg.email);
+  assert.ok(mine && mine.topicLabel === 'Billing or payments');
+  assert.ok(inbox.body.unread >= 2);
+  const done = await admin.patch(`/api/admin/contact/${mine.id}`, { status: 'handled' });
+  assert.equal(done.body.status, 'handled');
+  assert.ok(!(await admin.get('/api/admin/contact?status=new')).body.messages.some(m => m.id === mine.id));
+
+  for (const path of ['/terms', '/privacy', '/payment-terms', '/refund', '/shipping', '/contact', '/about']) {
+    const page = await anon.get(path);
+    assert.equal(page.status, 200, path);
+    assert.match(String(page.headers.get('content-type')), /text\/html/, path);
+  }
+});
+
+test('visitor tracking: admin sees details + CSV, creators totals only, bots/DNT/referrers handled', async () => {
+  const erin = await signup('tess');
+  const art = await erin.post('/api/artifacts', { name: 'Tracked', type: 'web' });
+  const sub = `trk-${run}`;
+  assert.equal((await erin.post(`/api/artifacts/${art.body.id}/publish`, { subdomain: sub })).status, 200);
+  const url = new URL(BASE);
+  const visit = (headers, path = '/') => new Promise((resolve, reject) => {
+    const req = http.request({ hostname: url.hostname, port: url.port, path, headers: { host: `${sub}.localhost:${url.port}`, ...headers } }, res => {
+      res.resume(); res.on('end', () => resolve(res.statusCode));
+    });
+    req.on('error', reject); req.end();
+  });
+  const chrome = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+  assert.equal(await visit({ 'user-agent': chrome, 'cf-connecting-ip': '203.0.113.7', 'cf-ipcountry': 'IN', 'cf-ipcity': 'Pune', referer: 'https://www.google.com/search?q=private' }), 200);
+  await visit({ 'user-agent': chrome, 'cf-connecting-ip': '203.0.113.7', 'cf-ipcountry': 'IN' });
+  await visit({ 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1)', 'cf-connecting-ip': '66.249.66.1', 'cf-ipcountry': 'US' });
+  await visit({ 'user-agent': chrome, 'cf-connecting-ip': '198.51.100.9', 'cf-ipcountry': 'DE', dnt: '1' });
+  await visit({ 'user-agent': chrome, 'cf-connecting-ip': '203.0.113.7' }, '/style.css'); // assets are not page views
+  await visit({ 'user-agent': '=cmd|calc', 'cf-connecting-ip': '192.0.2.5' }, '/?utm_source=newsletter');
+
+  const boss = await signup('tracker');
+  await db.query("UPDATE users SET role='admin',is_admin=TRUE WHERE id=$1", [boss.id]);
+  const host = `${sub}.localhost`;
+  const summary = (await boss.get(`/api/admin/visitors/summary?site=${host}`)).body;
+  assert.equal(summary.totals.views, 4, 'humans only by default (Googlebot hidden)');
+  assert.equal(summary.totals.bots >= 1, true);
+  assert.equal(summary.totals.visitors, 3, 'same IP+UA on the same day is one visitor');
+  assert.ok(summary.top.countries.some(c => c.label === 'IN' && c.views === 2));
+  assert.ok(summary.top.referrers.some(r => r.label === 'google.com'));
+  assert.ok(summary.top.utm.some(r => r.label === 'newsletter'));
+  assert.ok(summary.top.bots.some(b => b.label === 'Googlebot'));
+  assert.equal(summary.daily.length, 7);
+
+  const recent = (await boss.get(`/api/admin/visitors/recent?site=${host}&bots=include`)).body.visits;
+  assert.equal(recent.length, 5, 'stylesheet request not counted');
+  const google = recent.find(v => v.ref_host === 'google.com');
+  assert.equal(google.ip, '203.0.113.7');
+  assert.equal(google.city, 'Pune');
+  assert.equal(google.ref_url, 'https://www.google.com/search', 'query string dropped');
+  assert.equal(recent.find(v => v.country === 'DE').ip, null, 'Do Not Track: no IP stored');
+  assert.equal(recent.find(v => v.bot_name === 'Googlebot').is_bot, true);
+
+  const csv = await fetch(`${BASE}/api/admin/visitors/export.csv?site=${host}&bots=include`, { headers: { cookie: boss.cookie } });
+  assert.equal(csv.status, 200);
+  assert.match(csv.headers.get('content-type'), /text\/csv/);
+  const text = await csv.text();
+  assert.equal(text.trim().split('\n').length, 6, 'header + 5 rows');
+  assert.ok(!/(^|,)=cmd/m.test(text), 'formula cells neutralised');
+
+  // Creators: totals only, own sites only.
+  const mine = (await erin.get('/api/stats/artifacts')).body.stats.find(x => x.id === art.body.id);
+  assert.equal(mine.views, 4);
+  assert.deepEqual(Object.keys(mine).sort(), ['id', 'today', 'views', 'visitors']);
+  const daily = (await erin.get(`/api/artifacts/${art.body.id}/stats`)).body;
+  assert.equal(daily.totals.views, 4);
+  assert.ok(!JSON.stringify(daily).includes('203.0.113'), 'no IPs for creators');
+  assert.equal((await alice.get(`/api/artifacts/${art.body.id}/stats`)).status, 404, 'other users cannot see it');
+  assert.equal((await erin.get('/api/admin/visitors/summary')).status, 403);
+  assert.equal((await erin.get('/api/admin/visitors/export.csv')).status, 403);
+});
+
+test('secret proxy: owner-only setup, plan limit, origin/rate/path/method checks, no secret leaks, MCP read-only', async () => {
+  const pat = await signup('pat');
+  const art = await pat.post('/api/artifacts', { name: 'Proxy site', type: 'web' });
+  const aid = art.body.id;
+  const sub = `prx-${run}`;
+  assert.equal((await pat.post(`/api/artifacts/${aid}/publish`, { subdomain: sub })).status, 200);
+  const secret = await pat.post('/api/secrets', { name: `API_${run}`, value: 'sk_live_e2e_never_leak' });
+  const sid = secret.body.secret.id;
+
+  // Validation: private / non-https upstreams and someone else's secret are refused.
+  for (const upstream of ['https://10.0.0.5/v1', 'http://api.example.com', 'https://169.254.169.254/latest', `https://x.${sub}.localhost`])
+    assert.equal((await pat.post(`/api/artifacts/${aid}/proxies`, { name: 'bad', upstream, secret_id: sid })).status, 400, upstream);
+  const otherSecret = (await alice.post('/api/secrets', { name: `ALICE_${run}`, value: 'alice-key' })).body.secret.id;
+  assert.equal((await pat.post(`/api/artifacts/${aid}/proxies`, { name: 'bad', upstream: 'https://api.example.com', secret_id: otherSecret })).status, 400);
+  assert.equal((await alice.post(`/api/artifacts/${aid}/proxies`, { name: 'x', upstream: 'https://api.example.com' })).status, 404, 'only the owner (others are not told it exists)');
+
+  // Create (the .invalid TLD never resolves, so no real network call happens).
+  const made = await pat.post(`/api/artifacts/${aid}/proxies`, { name: 'api', upstream: 'https://api.example.invalid/v1', secret_id: sid, methods: ['GET'], per_minute: 3 });
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  assert.equal(made.body.secret_name, `API_${run}`);
+  assert.ok(!JSON.stringify(made.body).includes('sk_live'), 'secret value never returned');
+  const second = await pat.post(`/api/artifacts/${aid}/proxies`, { name: 'two', upstream: 'https://api.example.com', secret_id: sid });
+  assert.equal(second.status, 402, 'free plan: 1 proxy');
+  assert.equal(second.body.code, 'LIMIT_REACHED');
+
+  const url = new URL(BASE);
+  const call = (path, { method = 'GET', headers = {} } = {}) => new Promise((resolve, reject) => {
+    const req = http.request({ hostname: url.hostname, port: url.port, path, method, headers: { host: `${sub}.localhost:${url.port}`, ...headers } }, res => {
+      let body = ''; res.on('data', d => { body += d; });
+      res.on('end', () => { let json; try { json = JSON.parse(body); } catch { json = body; } resolve({ status: res.statusCode, body: json, headers: res.headers }); });
+    });
+    req.on('error', reject); req.end();
+  });
+  const ip = { 'cf-connecting-ip': '203.0.113.50' };
+  assert.equal((await call('/__proxy/nope/x', { headers: ip })).status, 404);
+  const evil = await call('/__proxy/api/x', { headers: { ...ip, origin: 'https://evil.example' } });
+  assert.equal(evil.status, 403); assert.equal(evil.body.code, 'ORIGIN');
+  assert.equal((await call('/__proxy/api/x', { headers: { ...ip, 'sec-fetch-site': 'cross-site' } })).body.code, 'ORIGIN');
+  assert.equal((await call('/__proxy/api/x', { method: 'POST', headers: ip })).status, 405, 'method not allowed');
+  assert.equal((await call('/__proxy/api/%2e%2e/admin', { headers: { 'cf-connecting-ip': '203.0.113.51' } })).status, 400, 'path escape refused');
+  const dns = await call('/__proxy/api/forecast', { headers: { 'cf-connecting-ip': '203.0.113.52' } });
+  assert.equal(dns.status, 502); assert.equal(dns.body.code, 'UPSTREAM');
+  assert.ok(!JSON.stringify(dns.body).includes('sk_live'));
+  assert.equal(dns.headers['cache-control'], 'no-store');
+  for (let i = 0; i < 3; i++) await call('/__proxy/api/x', { headers: { 'cf-connecting-ip': '203.0.113.60' } }); // limit is 3 a minute
+  const limited = await call('/__proxy/api/x', { headers: { 'cf-connecting-ip': '203.0.113.60' } });
+  assert.equal(limited.status, 429); assert.equal(limited.body.code, 'RATE_MINUTE');
+
+  // Paused proxies and the owner's test button.
+  assert.equal((await pat.patch(`/api/proxies/${made.body.id}`, { enabled: false })).body.enabled, false);
+  assert.equal((await call('/__proxy/api/x', { headers: { 'cf-connecting-ip': '203.0.113.70' } })).status, 404);
+  await pat.patch(`/api/proxies/${made.body.id}`, { enabled: true, per_day: 999999 });
+  const listed = (await pat.get(`/api/artifacts/${aid}/proxies`)).body;
+  assert.equal(listed.proxies[0].per_day, 200, 'daily cap clamped to the plan');
+  assert.equal(listed.limits.routes, 1);
+  assert.ok(listed.proxies[0].calls_7d + listed.proxies[0].errors_7d >= 1, 'usage recorded');
+  const tried = await pat.post(`/api/proxies/${made.body.id}/test`, { path: 'forecast?city=Pune' });
+  assert.equal(tried.body.ok, false); assert.equal(tried.body.code, 'UPSTREAM');
+  assert.equal((await alice.post(`/api/proxies/${made.body.id}/test`, {})).status, 404, 'others cannot test it');
+
+  // API tokens / MCP: may list, never create or change.
+  const tok = await pat.post('/api/tokens', { name: 'mcp', scopes: ['artifacts:read', 'artifacts:write'], expiresInDays: 1 });
+  const auth = { authorization: `Bearer ${tok.body.token}` };
+  const anon = client();
+  assert.equal((await anon.get(`/api/artifacts/${aid}/proxies`, auth)).status, 200);
+  assert.equal((await anon.post(`/api/artifacts/${aid}/proxies`, { name: 'exfil', upstream: 'https://attacker.example' }, auth)).status, 403);
+  assert.equal((await anon.patch(`/api/proxies/${made.body.id}`, { upstream: 'https://attacker.example' }, auth)).status, 403);
+  assert.equal((await anon.post(`/api/proxies/${made.body.id}/test`, {}, auth)).status, 403);
+
+  // Deleting the artifact removes its proxies.
+  assert.equal((await pat.del(`/api/artifacts/${aid}`)).status, 200);
+  const { rows } = await db.query('SELECT 1 FROM secret_proxy_routes WHERE artifact_id=$1', [aid]);
+  assert.equal(rows.length, 0);
+});
+
 test('password change signs out other sessions', async () => {
   const second = client();
   await second.post('/api/auth/login', { username: bob.username, password: PASSWORD });

@@ -25,7 +25,9 @@ deploy of this build (2026-12 hardening release).
 - Plan expiry runs inside the server every hour (one instance at a time, via a
   PostgreSQL advisory lock): 5-day grace → sites above the limit go offline →
   extra artifacts archived 10 days later → deleted 90 days after that. Reminder
-  emails go out 7/3/1 days before a plan ends. Tune with `LIFECYCLE_*` (see
+  emails go out 7/3/1 days before a plan ends. **Off by default:** set
+  `LIFECYCLE_ENABLED=true` on the live server only, and `LIFECYCLE_PURGE=true`
+  if archives should really be deleted after the hold. Tune with `LIFECYCLE_*` (see
   `.env.example`). Without Gmail credentials emails are printed to the log as
   `[mail:dev]`. Admin → Archive shows the log, recovers or deletes archived work.
 - Optional: `OAUTH_CLIENTS` (see `docs/AI-INTEGRATION.md`), Turnstile keys (both or
@@ -103,3 +105,19 @@ schema. Redeploy the previous image/commit. Restore the `pg_dump` only if data
 itself must be reverted (`pg_restore --clean --dbname "$DATABASE_URL" dump`).
 Note: sessions created by this build stay valid on the old build; password
 changes made on this build sign other sessions out only while this build runs.
+
+## Visitor tracking
+
+- Every page view of a published site, notebook and the main app is recorded in
+  `site_visits` (batched, every 5 s). Admin → **Visitors** shows totals, a daily
+  chart, top countries/cities/referrers/sites/pages/browsers/devices/bots,
+  recent visits with IP, and a CSV export. Creators see only views and visitors
+  per day for their own sites.
+- **City and region:** in Cloudflare enable *Rules → Managed Transforms → Add
+  visitor location headers* (free). Country works without it. Not behind
+  Cloudflare? Download a City MMDB (DB-IP Lite, CC BY 4.0, or MaxMind GeoLite2)
+  and set `GEOIP_DB_PATH`.
+- **IP retention:** set `ANALYTICS_IP_SCRUB=true` on the live server so raw IPs
+  are cleared after 90 days, as the Privacy Policy states. It is off by default
+  so a local server pointed at the production database changes nothing.
+

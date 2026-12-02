@@ -15,6 +15,13 @@ export interface User {
   trusted: boolean;
   banned: boolean;
   is_admin: boolean;
+  bio: string;
+  phone: string;
+  company: string;
+  location: string;
+  website: string;
+  /** 0 = no picture; bumps on every change so the image URL changes too. */
+  avatar_version: number;
 }
 
 interface AuthState {

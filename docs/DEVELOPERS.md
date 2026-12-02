@@ -237,3 +237,82 @@ response with this code.
 | `frontend/src/routes/oauth.authorize.tsx` | Consent screen |
 | `frontend/src/routes/device.tsx` | Sign-in-link approval page |
 | `server/services/diagram-schema.js` + `shared/diagram-catalog.json` | Diagram format, shapes, icons, validation |
+| `server/services/lifecycle.js` + `routes/lifecycle.js` | Plan expiry: grace, offline, archive, purge (opt-in), export ZIP |
+| `server/services/status-pages.js` | Animated pages for sites that cannot be shown |
+| `server/services/profile.js` | Profile detail rules and picture byte-checks |
+
+## Profile
+
+`PUT /api/settings/profile` takes `full_name`, `email` and, optionally, `bio`
+(280), `phone`, `company`, `location`, `website`. Keys that are not sent stay
+unchanged. Phone keeps digits and a leading `+` (7–15 digits) and is only ever
+returned to its owner. Websites must be `http(s)`; `https://` is added when no
+scheme is given.
+
+`PUT /api/settings/avatar` takes the raw picture bytes (at most 300 KB). Only
+PNG, JPEG and WebP are accepted, identified by their bytes, not the declared
+type (SVG and GIF are refused). The app crops to 256×256 before upload.
+`DELETE /api/settings/avatar` removes it. Pictures are served from
+`GET /api/avatars/:userId?v=<avatar_version>` with `nosniff`, a no-script CSP
+and a one-year cache, since the version changes on every update.
+
+## Secret Proxy
+
+Call an API that needs a key from a published HTML/CSS/JS project without
+exposing the key. The key stays in **Secrets** (AES-256-GCM); the site calls
+its own `/__proxy/<name>/…` and the server adds the key.
+
+```js
+// in the page's JavaScript, on https://<sub>.biswa.io
+const res = await fetch("/__proxy/weather/weather?q=Pune&units=metric");
+const data = await res.json();
+```
+
+Set it up in the editor → **Secrets** (owner only):
+
+| Field | Meaning |
+|---|---|
+| Name | URL name: `/__proxy/<name>/` (lowercase, digits, hyphens) |
+| API base URL | `https://` public host; calls can only go below this path |
+| Secret | One of your Secrets |
+| Key goes in | A header (`Authorization: Bearer {{secret}}`, `X-API-Key: {{secret}}`, …) or a query parameter (`?key=`) |
+| Methods | Which of GET, POST, PUT, PATCH, DELETE are allowed |
+| Limits | Calls per visitor per minute (1–600) and per day (capped by plan) |
+| Other origins | Optional extra `https://` sites allowed to call it (CORS) |
+
+**Safety rules (enforced server-side):**
+- Upstream must be `https` on port 443, a public host (never private,
+  loopback, link-local, CGNAT, cloud metadata or this platform). DNS is
+  resolved and checked by the server and the checked address is the one used,
+  so DNS rebinding can't redirect a call inside.
+- Paths can't leave the base (`..`, encoded dots/slashes, backslashes are
+  refused); visitors can't set or override the key's query parameter.
+- Forwarded request headers: `content-type`, `accept`, `accept-language`,
+  `if-none-match`, `if-modified-since` only. Never cookies or auth headers.
+- Redirects aren't followed. Bodies: 1 MB up, 5 MB down. 15 s timeout.
+- Responses can't set cookies, are `no-store`, and are sandboxed if opened
+  directly. If the upstream echoes the key, it is replaced with `[redacted]`.
+- Browser calls from other sites are refused unless listed. Each visitor is
+  limited per minute; each proxy per day. Errors are JSON: `{ error, code }`
+  with codes `NOT_FOUND`, `ORIGIN`, `PLAN`, `NO_SECRET`, `RATE_MINUTE`,
+  `RATE_DAY`, `REDIRECT`, `TIMEOUT`, `TOO_LARGE`, `PRIVATE_ADDRESS`, `UPSTREAM`.
+
+| Plan | Proxies | Calls per day, per proxy |
+|---|---|---|
+| Free | 1 | 200 |
+| Nano | 3 | 1 000 |
+| Mini Creator | 5 | 2 000 |
+| Creator | 10 | 5 000 |
+| Creator Plus | 20 | 10 000 |
+| Professional | 30 | 25 000 |
+| Studio | 50 | 50 000 |
+| Business | 100 | 100 000 |
+
+**AI assistants (MCP / API tokens)** get `list_secret_proxies` (read-only,
+`artifacts:read`) so they can write code that calls your proxies. They can't
+create or change proxies: that would let them point one of your keys at a
+server of their choosing.
+
+API (signed in, owner): `GET/POST /api/artifacts/:id/proxies`,
+`PATCH/DELETE /api/proxies/:id`, `POST /api/proxies/:id/test`
+(`{ method, path, body }` → `{ ok, status, ms, body }`).

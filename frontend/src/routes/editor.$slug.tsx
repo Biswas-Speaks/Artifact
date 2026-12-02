@@ -1,4 +1,5 @@
 import { CollaborationPanel } from '@/components/CollaborationPanel';
+import { ProxySheet } from "@/components/editor/ProxySheet";
 import { AiThinking, BrandLoader, LaunchIcon } from "@/components/loading/BrandLoader";
 import { request } from '@/lib/api';
 import { siteHost, siteUrl, useSiteConfig } from '@/lib/site';
@@ -6,7 +7,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, useCallback, useRef } from "react";
 import {
   AlertCircle, ArrowLeft, Bot, CheckCircle2, Clock, Globe,
-  History, Loader2, Monitor, RefreshCw, RotateCcw, Send,
+  History, KeyRound, Loader2, Monitor, RefreshCw, RotateCcw, Send,
   Smartphone, Tablet, Users, X, Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -197,6 +198,7 @@ function Editor() {
   // AI panel
   const [aiSettings, setAiSettings]   = useState<AiSettings | null>(null);
   const [aiOpen, setAiOpen]           = useState(false);
+  const [proxyOpen, setProxyOpen]     = useState(false);
   const [aiMessages, setAiMessages]   = useState<AiMessage[]>([]);
   const [aiPrompt, setAiPrompt]       = useState("");
   const [aiGenerating, setAiGenerating] = useState(false);
@@ -649,6 +651,13 @@ function Editor() {
           <Button variant="outline" size="sm" className="h-8" onClick={() => void openVersions()}>
             <History size={13} /> History
           </Button>
+
+          {isOwner && (
+            <Button variant="outline" size="sm" className="h-8" onClick={() => setProxyOpen(true)} title="Secret Proxy: call APIs with your keys kept safe">
+              <KeyRound size={13} /> Secrets
+            </Button>
+          )}
+          {proxyOpen && <ProxySheet artifactId={a.id} onClose={() => setProxyOpen(false)} />}
 
           {isOwner && a.has_changes && isPublished && (
             <Button variant="outline" size="sm" className="h-8 text-muted-foreground" onClick={() => setRevertOpen(true)}>

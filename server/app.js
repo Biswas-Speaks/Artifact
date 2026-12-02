@@ -96,6 +96,18 @@ app.get('/diagrams/:id/editor', (req, res) => {
 
 // ── Static assets (React SPA build) ─────────────────────────────────────────
 const isDev = !C.PROD;
+// ── App page views (document loads only: no API calls, assets or files) ──
+const analytics = require('./services/analytics');
+app.use((req, res, next) => {
+  if (req.method === 'GET' && !req.path.startsWith('/api/') && !/\.[a-z0-9]{1,8}$/i.test(req.path)
+      && /text\/html/.test(String(req.headers.accept || ''))) {
+    res.on('finish', () => {
+      if (res.statusCode < 400) analytics.track(req, { kind: 'app', host: C.BASE, path: req.path, status: res.statusCode });
+    });
+  }
+  next();
+});
+
 app.use(express.static(DIST_DIR, {
   index: false,
   maxAge: isDev ? 0 : '1d',

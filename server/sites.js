@@ -23,6 +23,8 @@ const C        = require('./config');
 
 const { esc } = require('./services/html');
 const { submitReport } = require('./services/reports');
+const analytics = require('./services/analytics');
+const { handleProxy } = require('./routes/proxy');
 
 /** Minimal "info page" wrapper. */
 const infoPage = (title, body) => `<!doctype html><html lang="en">
@@ -215,6 +217,9 @@ async function serve(req, res) {
     }
   }
 
+  // ── Secret Proxy: /__proxy/<name>/<path> (secret added server-side) ────────
+  if (req.path.startsWith('/__proxy/')) return handleProxy(req, res, a);
+
   // ── Static assets ──────────────────────────────────────────────────────────
   setArtifactHeaders(res);
   res.set('Cache-Control', 'no-cache');
@@ -251,6 +256,7 @@ ${reportLink}
 </body></html>`;
 
   res.type('html').send(html);
+  analytics.track(req, { kind: 'artifact', host: req.hostname, path: '/' + (name === 'index.html' ? '' : name), artifactId: a.id });
 }
 
 // ── Middleware export ───────────────────────────────────────────────────────
@@ -270,8 +276,10 @@ module.exports = (req, res, next) => {
     ));
   }
 
-  // Parse URL-encoded body for password unlock and report form submissions
-  express.urlencoded({ extended: false, limit: '4kb' })(req, res, () =>
+  // Parse URL-encoded body for password unlock and report form submissions.
+  // Proxy calls keep their raw body for forwarding.
+  const parse = req.path.startsWith('/__proxy/') ? (_q, _s, next) => next() : express.urlencoded({ extended: false, limit: '4kb' });
+  parse(req, res, () =>
     serve(req, res).catch((e) => {
       console.error('[sites] error:', e);
       res.status(500).send('Server error');

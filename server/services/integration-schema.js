@@ -59,6 +59,7 @@ const definitions = [
   ['delete_artifact', 'DELETE', '/api/artifacts/{id}', 'artifacts:write', 'Permanently delete an artifact you own. Ask the user to confirm first.', { id }, ['id']],
   ['publish_artifact', 'POST', '/api/artifacts/{id}/publish', 'artifacts:publish', 'Publish the current draft to https://<subdomain>.<domain>. Makes it public — ask the user first.', { id, subdomain: { type: 'string', description: '3–40 lowercase letters, digits or single hyphens' }, protect: { type: 'boolean', description: 'Password-protect (paid plans)' }, password: string }, ['id', 'subdomain']],
   ['unpublish_artifact', 'POST', '/api/artifacts/{id}/unpublish', 'artifacts:publish', 'Take a published artifact offline (the draft is kept).', { id }, ['id']],
+  ['list_secret_proxies', 'GET', '/api/artifacts/{id}/proxies', 'artifacts:read', 'List the Secret Proxies of an artifact you own: name, upstream API, allowed methods and limits (never the secret). Page code calls a proxy with a relative fetch: fetch("/__proxy/<name>/<path>?<query>"); the server adds the API key. Read-only: only the user can create or change proxies, in the editor.', { id }, ['id']],
 
   ['get_workspace', 'GET', '/api/notes/workspace', 'notes:read', 'Read your notes workspace (name and URL slug). 404 means none exists yet.', {}],
   ['create_workspace', 'POST', '/api/notes/workspace', 'notes:write', 'Create your private notes workspace (idempotent: returns the existing one).', {}],
@@ -102,6 +103,7 @@ Rules:
 - Publishing makes content public on the internet. Only publish, unpublish or delete after the user clearly asks or confirms.
 - Respect plan limits: if a call fails with a limit message, tell the user instead of retrying. Use get_usage to check limits.
 - Never ask the user for passwords, API keys or secrets; this connection cannot access them.
+- Never put an API key in page HTML, CSS or JS. To call a third-party API that needs a key, use a Secret Proxy: call list_secret_proxies, then in the page's JS use a relative fetch("/__proxy/<name>/<path>?<query>") (published sites only). If no suitable proxy exists, ask the user to add one in the editor's Secret Proxy panel and tell them the upstream URL and header the API needs.
 - After creating or publishing, tell the user what you did and give them the URL from the response.`;
 
 function scopeFor(method, path) {

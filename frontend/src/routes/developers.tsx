@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpen, KeyRound, Lock, Plug, Terminal, Wand2 } from 'lucide-react';
+import { BookOpen, KeyRound, Lock, Plug, ShieldCheck, Terminal, Wand2 } from 'lucide-react';
 import { CopyButton } from '@/components/AiConnections';
 import { ClaudeMark, OpenAIMark } from '@/components/svg/brand-marks';
 
@@ -13,7 +13,7 @@ type Catalogue = { siteUrl: string; mcpUrl: string; openapiUrl: string; scopes: 
 
 const SECTIONS = [
   ['connect', 'Connect Claude & ChatGPT'], ['auth', 'Authentication'], ['mcp', 'MCP server'], ['tools', 'Tool reference'],
-  ['rest', 'REST API'], ['instructions', 'AI instructions'], ['security', 'Data isolation'], ['errors', 'Errors & limits'],
+  ['rest', 'REST API'], ['instructions', 'AI instructions'], ['security', 'Data isolation'], ['proxy', 'Secret Proxy'], ['errors', 'Errors & limits'],
 ] as const;
 
 function Code({ children, copy }: { children: string; copy?: boolean }) {
@@ -205,6 +205,21 @@ curl -s -X PUT ${site}/api/notes/notebooks/<id> \\
               <li><strong>Allowlist.</strong> Tokens reach only the tools above — never passwords, secrets, billing, admin, AI keys or token management.</li>
               <li><strong>Same rules as the app.</strong> MCP calls run through the regular API, so quotas, plan rules, revision checks and email verification all apply.</li>
               <li><strong>Revocable.</strong> Disconnecting an app or revoking a token takes effect on the next request. Banned or deactivated accounts lose all access.</li>
+            </ul>
+          </Section>
+
+          <Section id="proxy" icon={<ShieldCheck size={20} className="text-accent" />} title="Secret Proxy">
+            <p>Call an API that needs a key from a published HTML/CSS/JS project <strong>without putting the key in your code</strong>. The key stays encrypted in <Link to="/secrets" className="text-accent hover:underline">Secrets</Link>; your page calls its own <code>/__proxy/&lt;name&gt;/…</code> and the server adds the key before forwarding the call.</p>
+            <Code copy>{`// in your page's JavaScript (on https://<your-site>.biswa.io)
+const res = await fetch("/__proxy/weather/weather?q=Pune&units=metric");
+const data = await res.json();`}</Code>
+            <p>Set it up in the editor with the <strong>Secrets</strong> button: give the proxy a name, the API's https base URL, the secret to use, and where the key goes (a header such as <code>Authorization: Bearer {'{{secret}}'}</code>, or a query parameter such as <code>?key=</code>). Use <strong>Test</strong> to try it before publishing.</p>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>Only public <code>https</code> APIs; private, internal and cloud-metadata addresses are refused, even through DNS tricks.</li>
+              <li>Calls stay below the base path; visitors can't change where the key goes; redirects aren't followed.</li>
+              <li>Only your site may call it from a browser. Limits per visitor per minute and per proxy per day (plan-based: Free 1 proxy × 200 calls/day, up to Business 100 × 100 000).</li>
+              <li>If an API echoes your key back, it's replaced with <code>[redacted]</code>.</li>
+              <li>AI assistants get the read-only <code>list_secret_proxies</code> tool to write code for your proxies; only you can add or change them.</li>
             </ul>
           </Section>
 

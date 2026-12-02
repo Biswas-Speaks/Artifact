@@ -249,9 +249,25 @@ C.LIFECYCLE = Object.freeze({
   archiveDays:  num(E.LIFECYCLE_ARCHIVE_DAYS, 10),
   purgeDays:    num(E.LIFECYCLE_PURGE_DAYS, 90),
   intervalMin:  Math.max(5, num(E.LIFECYCLE_INTERVAL_MIN, 60)),
-  enabled:      E.LIFECYCLE_DISABLED !== 'true',
+  // Both opt-in: a local server pointed at the production database must never
+  // start changing (or permanently deleting) real users' work on its own.
+  enabled:      E.LIFECYCLE_ENABLED === 'true' && E.LIFECYCLE_DISABLED !== 'true',
+  purge:        E.LIFECYCLE_PURGE === 'true',
 });
 C.ADDON_GRANT_KEYS = ADDON_GRANT_KEYS;
+
+// ── Secret Proxy: routes per account and the highest daily call cap a route may use ──
+C.PROXY_LIMITS = Object.freeze({
+  free:         { routes: 1,   callsPerDay: 200 },
+  nano:         { routes: 3,   callsPerDay: 1_000 },
+  mini_creator: { routes: 5,   callsPerDay: 2_000 },
+  creator:      { routes: 10,  callsPerDay: 5_000 },
+  creator_plus: { routes: 20,  callsPerDay: 10_000 },
+  professional: { routes: 30,  callsPerDay: 25_000 },
+  studio:       { routes: 50,  callsPerDay: 50_000 },
+  business:     { routes: 100, callsPerDay: 100_000 },
+});
+C.proxyLimits = planId => C.PROXY_LIMITS[planId] || C.PROXY_LIMITS.free;
 
 C.QUOTA_KEYS = QUOTA_KEYS;
 C.PLANS = PLANS;

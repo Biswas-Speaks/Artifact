@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { Avatar } from '@/components/profile/Avatar';
 import { Moon, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth";
@@ -92,12 +93,17 @@ export function Nav() {
           {/* Login / Studio — hidden while initial auth check runs */}
           {!loading && (
             user ? (
-              <Link
-                to="/artifacts"
-                className="rounded-full bg-foreground px-3.5 py-1.5 text-xs font-semibold text-background transition-opacity hover:opacity-80"
-              >
-                Studio
-              </Link>
+              <span className="flex items-center gap-2">
+                <Link
+                  to="/artifacts"
+                  className="rounded-full bg-foreground px-3.5 py-1.5 text-xs font-semibold text-background transition-opacity hover:opacity-80"
+                >
+                  Studio
+                </Link>
+                <Link to="/settings" aria-label="Your profile" title={user.full_name || user.username} className="rounded-full">
+                  <Avatar user={user} size={28} />
+                </Link>
+              </span>
             ) : (
               <Link
                 to="/login"

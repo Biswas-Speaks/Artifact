@@ -1,4 +1,6 @@
 import { LibraryAdmin } from '@/components/LibraryAdmin';
+import { VisitorsAdmin } from "@/components/admin/VisitorsAdmin";
+import { MessagesAdmin } from "@/components/admin/MessagesAdmin";
 import { PageLoader } from "@/components/loading/BrandLoader";
 import { BillingAdmin } from '@/components/billing/BillingAdmin';
 import { ArchiveAdmin } from '@/components/billing/ArchiveAdmin';
@@ -7,7 +9,7 @@ import { useEffect, useState } from "react";
 import {
   Check, CheckCircle2, Clock, ExternalLink, Loader2, Plus, RefreshCw,
   ShieldCheck, ShieldX, Trash2, UserCheck, UserX, X, AlertTriangle,
-  Globe, Users as UsersIcon, Settings, KeyRound, Star, StarOff, CreditCard, Archive,
+  Globe, Users as UsersIcon, Settings, KeyRound, Star, StarOff, CreditCard, Archive, Mail, BarChart3,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -16,7 +18,7 @@ import { StudioShell } from "@/components/StudioShell";
 
 export const Route = createFileRoute("/admin")({ component: AdminPage });
 
-type AdminTab = "pending" | "reports" | "artifacts" | "users" | "watermark" | "library" | "billing" | "archive";
+type AdminTab = "pending" | "reports" | "artifacts" | "users" | "watermark" | "library" | "billing" | "archive" | "messages" | "visitors";
 
 /* ── Types ────────────────────────────────────────────────────────────── */
 interface AdminUser {
@@ -87,7 +89,12 @@ function AdminPage() {
   const { user, loading } = useAuth();
   const navigate = useNavigate();
 
-  const [tab, setTab] = useState<AdminTab>("pending");
+  // ?tab=messages etc. (used by notification emails) opens that tab directly.
+  const [tab, setTab] = useState<AdminTab>(() => {
+    const t = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("tab");
+    const known: AdminTab[] = ["pending", "reports", "artifacts", "users", "watermark", "library", "billing", "archive", "messages", "visitors"];
+    return known.includes(t as AdminTab) ? (t as AdminTab) : "pending";
+  });
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [fetching, setFetching] = useState(false);
 
@@ -365,6 +372,8 @@ function AdminPage() {
   if (!user.is_admin) return null;
 
   const TABS: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
+    { id: "visitors", label: "Visitors", icon: <BarChart3 size={14} /> },
+    { id: "messages", label: "Messages", icon: <Mail size={14} /> },
     { id: "billing", label: "Billing", icon: <CreditCard size={14} /> },
     { id: "archive", label: "Archive", icon: <Archive size={14} /> },
     { id: "library", label: "Library", icon: <Globe size={14} /> },
@@ -383,6 +392,8 @@ function AdminPage() {
       {tab === 'library' && <LibraryAdmin />}
       {tab === 'billing' && <BillingAdmin />}
       {tab === 'archive' && <ArchiveAdmin />}
+      {tab === 'messages' && <MessagesAdmin />}
+      {tab === 'visitors' && <VisitorsAdmin />}
       {tab === 'watermark' && <section className="my-4 space-y-3 rounded border p-4">
         <label className="block">Watermark text<input className="ml-3 rounded border bg-background p-2" value={wmText} onChange={e => setWmText(e.target.value)} maxLength={100} /></label>
         <label className="flex gap-2"><input type="checkbox" checked={wmEnabled} onChange={e => setWmEnabled(e.target.checked)} />Enabled</label>

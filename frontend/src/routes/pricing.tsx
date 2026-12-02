@@ -1,5 +1,5 @@
 import { PaymentRecovery } from '@/components/PaymentRecovery';
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Check, Loader2, Sparkles, X } from "lucide-react";
 import { PlanGlyph } from "@/components/svg";
@@ -243,10 +243,17 @@ function PricingPage() {
         <PlanComparison plans={plans} currentId={current?.active ? current.planId : 'free'} />
 
         {/* Feature comparison note */}
-        <p className="mt-10 text-center text-xs text-muted-foreground">
-          Paid plans are one-time purchases for 30 days and do not renew automatically.
-          Buying a new plan replaces your current plan immediately; add-ons stack on top and keep your plan. Your content is kept when a plan ends;
-          you just can’t create or publish beyond the free limits.
+        <p className="mx-auto mt-10 max-w-3xl text-center text-xs leading-relaxed text-muted-foreground">
+          Paid plans are one-time purchases for 30 days and do not renew automatically. Renewing the same plan early adds 30 days after
+          your current end date; buying a different plan replaces your current one immediately. Add-ons stack on top. When a plan ends you
+          get 5 days of grace, then sites above the Free limit go offline and extra artifacts are archived later. Nothing is lost straight
+          away, and renewing brings it all back. Full refund within 7 days.
+        </p>
+        <p className="mt-3 text-center text-xs text-muted-foreground">
+          Payments are processed securely by Razorpay. By paying you agree to the{" "}
+          <Link to="/terms" className="underline hover:text-foreground">Terms</Link>,{" "}
+          <Link to="/payment-terms" className="underline hover:text-foreground">Payment Terms</Link> and{" "}
+          <Link to="/refund" className="underline hover:text-foreground">Refund Policy</Link>.
         </p>
       </div>
     </div>

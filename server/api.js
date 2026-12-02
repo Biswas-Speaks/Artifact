@@ -50,9 +50,10 @@ const requireUUID = (req, res, next) =>
   UUID_RE.test(req.params.id) ? next() : badRequest(res, 'Invalid id', 404);
 
 const { esc } = require('./services/html');
+const profile = require('./services/profile');
 
 /** Columns safe to return to the signed-in user. */
-const PUBLIC_USER_COLS = 'id,username,email,full_name,role,must_change_password,email_verified,trusted,banned,is_admin';
+const PUBLIC_USER_COLS = 'id,username,email,full_name,role,must_change_password,email_verified,trusted,banned,is_admin,bio,phone,company,location,website,avatar_version';
 
 const isEmail    = (v) => typeof v === 'string' && v.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 const isPassword = (v) => typeof v === 'string' && v.length >= 8 && v.length <= 200;
@@ -584,7 +585,10 @@ router.post('/artifacts/:id/revert', requireDB, requireAuth, requireUUID, wrap(a
 
 router.delete('/artifacts/:id', requireDB, requireAuth, requireUUID, wrap(async (req, res) => {
   await artifactAccess(req.params.id, req.uid, 'owner');
-  await q('DELETE FROM artifacts WHERE id=$1 AND user_id=$2', [req.params.id, req.uid]);
+  await transaction(async (query) => {
+    await query('DELETE FROM artifacts WHERE id=$1 AND user_id=$2', [req.params.id, req.uid]);
+    await query('DELETE FROM secret_proxy_routes WHERE artifact_id=$1 AND user_id=$2', [req.params.id, req.uid]);
+  });
   res.json({ ok: true });
 }));
 
@@ -653,6 +657,11 @@ router.put('/settings/profile', requireDB, requireAuth, wrap(async (req, res) =>
   const { full_name = '', email = '' } = req.body || {};
   if (!isEmail(email)) return badRequest(res, 'Enter a valid email address');
   const nextEmail = email.toLowerCase().trim();
+  // Optional details (bio, phone, company, location, website); keys a client
+  // does not send are left unchanged.
+  const details = profile.profileFields(req.body || {});
+  if (!details.ok) return badRequest(res, details.error);
+  const extra = Object.entries(details.fields);
   let user;
   try {
     // A changed address must be re-verified. Admin promotion and publishing
@@ -660,8 +669,9 @@ router.put('/settings/profile', requireDB, requireAuth, wrap(async (req, res) =>
     const { rows } = await q(
       `UPDATE users SET full_name=$1,email=$2,
               email_verified=CASE WHEN email=$2 THEN email_verified ELSE FALSE END
+              ${extra.map(([k], i) => `,${k}=$${i + 4}`).join('')}
        WHERE id=$3 RETURNING ${PUBLIC_USER_COLS}`,
-      [String(full_name).slice(0, 80), nextEmail, req.uid]
+      [profile.clean(full_name, profile.LIMITS.full_name), nextEmail, req.uid, ...extra.map(([, v]) => v)]
     );
     user = rows[0];
   } catch (err) {
@@ -671,6 +681,50 @@ router.put('/settings/profile', requireDB, requireAuth, wrap(async (req, res) =>
   if (!user) return badRequest(res, 'User not found', 404);
   if (!user.email_verified) sendVerificationEmail(user.id, user.email).catch(err => console.error('[mail] verification:', err.message));
   res.json(user);
+}));
+
+// ── Profile picture: stored in Postgres, at most 300 KB, PNG/JPEG/WebP only ──
+const avatarLimiter = makeLimit(60 * 60 * 1000, 30, 'Too many picture changes. Try again later.', req => 'u:' + (req.uid || clientIp(req)));
+
+router.put('/settings/avatar', requireDB, requireAuth, avatarLimiter,
+  express.raw({ type: () => true, limit: profile.AVATAR_MAX_BYTES }),
+  wrap(async (req, res) => {
+    const mime = profile.sniffImage(req.body);
+    if (!mime) return badRequest(res, 'Upload a PNG, JPEG or WebP picture', 415);
+    const { rows } = await transaction(async (query) => {
+      await query(`INSERT INTO user_avatars (user_id,mime,data) VALUES ($1,$2,$3)
+                   ON CONFLICT (user_id) DO UPDATE SET mime=EXCLUDED.mime,data=EXCLUDED.data,updated_at=NOW()`,
+                  [req.uid, mime, req.body]);
+      return query('UPDATE users SET avatar_version=avatar_version+1 WHERE id=$1 RETURNING avatar_version', [req.uid]);
+    });
+    res.json({ ok: true, avatar_version: rows[0].avatar_version });
+  }));
+
+router.delete('/settings/avatar', requireDB, requireAuth, avatarLimiter, wrap(async (req, res) => {
+  await transaction(async (query) => {
+    await query('DELETE FROM user_avatars WHERE user_id=$1', [req.uid]);
+    await query('UPDATE users SET avatar_version=0 WHERE id=$1', [req.uid]);
+  });
+  res.json({ ok: true, avatar_version: 0 });
+}));
+
+// Public so <img> works everywhere a user appears. Served inertly: sniffed
+// type, nosniff, no scripts, cached for a year when the URL is versioned.
+router.get('/avatars/:id', requireDB, requireUUID, wrap(async (req, res) => {
+  const { rows } = await q(
+    `SELECT a.mime,a.data,a.updated_at FROM user_avatars a JOIN users u ON u.id=a.user_id
+     WHERE a.user_id=$1 AND u.banned=FALSE`, [req.params.id]);
+  if (!rows[0]) return res.status(404).json({ error: 'No picture' });
+  res.set({
+    'Content-Type': rows[0].mime,
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+    'Content-Disposition': 'inline',
+    'Cross-Origin-Resource-Policy': 'same-site',
+    'Cache-Control': req.query.v ? 'public, max-age=31536000, immutable' : 'public, max-age=300',
+    'Last-Modified': new Date(rows[0].updated_at).toUTCString(),
+  });
+  res.send(rows[0].data);
 }));
 
 router.put('/settings/password', requireDB, requireAuth, authLimiter, wrap(async (req, res) => {
@@ -908,6 +962,9 @@ router.post('/report', requireDB, reportLimiter, wrap(async (req, res) => {
 
 require('./routes/notes')(router, { q, transaction, requireDB, requireAuth, requireUUID, requireVerified, wrap });
 require('./routes/lifecycle')(router, { q, transaction, requireDB, requireAuth, requireAdmin, requireUUID, wrap });
+require('./routes/contact')(router, { q, requireDB, requireAuth, requireAdmin, requireUUID, wrap, sessionUser });
+require('./routes/visitors')(router, { q, requireDB, requireAuth, requireAdmin, requireUUID, wrap });
+require('./routes/proxy')(router, { q, requireDB, requireAuth, requireUUID, wrap });
 require('./routes/tokens')(router, { q, transaction, requireDB, requireAuth, requireUUID, wrap });
 require('./routes/oauth').registerApi(router, { requireDB, requireAuth, requireVerified, wrap });
 

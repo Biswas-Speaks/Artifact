@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Avatar } from '@/components/profile/Avatar';
 import { Link, useNavigate } from '@tanstack/react-router';
 import {
   ArrowLeft, Bot, CreditCard, Files, Image, KeyRound, Layers,
@@ -102,6 +103,11 @@ export function StudioShell({ view, children }: { view: string; children: ReactN
               </p>
             )}
           </div>
+          {user && (
+            <Link to="/settings" aria-label="Your profile" title={user.full_name || user.username} className="ml-auto rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+              <Avatar user={user} size={32} />
+            </Link>
+          )}
         </div>
 
         {/* Navigation */}

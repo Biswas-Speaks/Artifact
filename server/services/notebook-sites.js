@@ -92,5 +92,6 @@ module.exports = async function notebookSites(req, res, next) {
         ${items ? `<ul class="list">${items}</ul>` : '<p class="meta">Nothing has been published here yet.</p>'}`;
     }
     res.type('html').send(page({ title, workspace: ws, body, loginUrl }));
+    require('./analytics').track(req, { kind: 'notebook', host, path: '/' + notebookSlug });
   } catch (error) { next(error); }
 };

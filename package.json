@@ -24,6 +24,7 @@
     "express": "^4.19.2",
     "express-rate-limit": "^7.3.1",
     "jsonwebtoken": "^9.0.2",
+    "maxmind": "5.0.9",
     "multer": "^1.4.5-lts.1",
     "nodemailer": "^10.6.2",
     "pg": "^8.12.0"

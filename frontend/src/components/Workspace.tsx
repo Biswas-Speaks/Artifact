@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { ViewsBadge, type SiteTotals } from '@/components/SiteStats';
 import { LaunchIcon } from '@/components/loading/BrandLoader';
 import { EmptyState } from '@/components/svg';
 import { ArtifactThumb } from '@/components/svg/ArtifactThumb';
@@ -167,6 +168,7 @@ export function Workspace({ view }: { view: WorkspaceView }) {
   const [newDraft, setNewDraft] = useState(false);
   const [title, setTitle] = useState('');
   const [dataLoading, setDataLoading] = useState(true);
+  const [siteStats, setSiteStats] = useState<Map<string, SiteTotals>>(new Map());
 
   // Publish dialog state
   const [publishTarget, setPublishTarget] = useState<ArtifactItem | null>(null);
@@ -227,6 +229,10 @@ export function Workspace({ view }: { view: WorkspaceView }) {
         .catch(() => setNotice('Failed to load images'))
         .finally(() => setDataLoading(false));
     } else {
+      // View counts load alongside and never block the list.
+      apiFetch<{ stats: SiteTotals[] }>('/api/stats/artifacts')
+        .then(d => setSiteStats(new Map((d.stats ?? []).map(x => [x.id, x]))))
+        .catch(() => {});
       apiFetch<{ items: ArtifactItem[]; quota: QuotaInfo }>('/api/artifacts')
         .then(d => { setArtifacts(d.items); setQuota(d.quota); })
         .catch(() => setNotice('Failed to load artifacts'))
@@ -660,6 +666,9 @@ export function Workspace({ view }: { view: WorkspaceView }) {
                         <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-600 dark:text-amber-400" title="Taken offline when the plan ended. Renew to bring it back.">
                           Offline · plan ended
                         </span>
+                      )}
+                      {item.status === 'published' && (
+                        <ViewsBadge id={item.id} name={item.name} stats={siteStats.get(item.id)} />
                       )}
                       {item.keep_online && (
                         <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] text-muted-foreground" title="Stays online first and is archived last">Pinned</span>

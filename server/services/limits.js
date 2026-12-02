@@ -23,6 +23,7 @@ const LIMITS = Object.freeze({
   apiTokens:     { label: 'API tokens',                 unit: '',   addons: [],                                 manage: '/settings' },
   aiPerDay:      { label: 'AI generations per day',     unit: '',   addons: ['ai_pack'],                        manage: null },
   artifactKB:    { label: 'artifact size',              unit: 'KB', addons: [],                                 manage: null },
+  proxyRoutes:   { label: 'secret proxies',             unit: '',   addons: [],                                 manage: null },
 });
 
 /**

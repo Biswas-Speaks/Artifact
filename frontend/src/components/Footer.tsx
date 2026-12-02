@@ -1,4 +1,6 @@
 import { Link } from "@tanstack/react-router";
+import { LEGAL_LINKS } from "@/components/legal/LegalPage";
+import { BUSINESS } from "@/lib/business";
 
 // ── Social links — edit here to change URLs ──────────────────────────────
 const SOCIAL = [
@@ -71,21 +73,27 @@ export function Footer() {
             </div>
           </div>
 
-          <nav aria-label="Footer" className="flex flex-wrap gap-x-8 gap-y-3 text-sm text-muted-foreground">
-            <Link to="/explore" className="transition-colors hover:text-foreground">Explore</Link>
-            <Link to="/about" className="transition-colors hover:text-foreground">About</Link>
-            <Link to="/developers" className="transition-colors hover:text-foreground">Developers</Link>
-            <a href="https://github.com" target="_blank" rel="noreferrer" className="transition-colors hover:text-foreground">GitHub</a>
-            <a href="mailto:hello@biswa.io" className="transition-colors hover:text-foreground">Contact</a>
-            <span className="cursor-default transition-colors hover:text-foreground">Privacy</span>
-            <Link to="/login" className="text-muted-foreground/60 transition-colors hover:text-foreground">
-              Internal login
-            </Link>
-          </nav>
+          <div className="grid grid-cols-2 gap-x-12 gap-y-8 text-sm sm:grid-cols-2">
+            <nav aria-label="Product" className="flex flex-col gap-2.5 text-muted-foreground">
+              <p className="text-xs font-semibold text-foreground">Product</p>
+              <Link to="/explore" className="transition-colors hover:text-foreground">Explore</Link>
+              <Link to="/pricing" className="transition-colors hover:text-foreground">Pricing</Link>
+              <Link to="/developers" className="transition-colors hover:text-foreground">Developers</Link>
+              <Link to="/about" className="transition-colors hover:text-foreground">About</Link>
+              <Link to="/contact" className="transition-colors hover:text-foreground">Contact</Link>
+              <Link to="/login" className="text-muted-foreground/60 transition-colors hover:text-foreground">Internal login</Link>
+            </nav>
+            <nav aria-label="Legal" className="flex flex-col gap-2.5 text-muted-foreground">
+              <p className="text-xs font-semibold text-foreground">Legal</p>
+              {LEGAL_LINKS.filter(l => l.to !== "/contact").map(l => (
+                <Link key={l.to} to={l.to} className="transition-colors hover:text-foreground">{l.label}</Link>
+              ))}
+            </nav>
+          </div>
         </div>
 
         <p className="mt-14 font-mono text-xs text-muted-foreground">
-          © 2026 Biswa Artifacts.
+          © 2026 {BUSINESS.legalName || BUSINESS.brand}.{BUSINESS.legalName ? ` ${BUSINESS.brand} is operated by ${BUSINESS.legalName}.` : ""}
         </p>
       </div>
     </footer>

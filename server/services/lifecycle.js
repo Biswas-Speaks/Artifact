@@ -100,6 +100,7 @@ async function restoreArchived(query, archivedId, { actorId = null, exempt = fal
 async function purgeArchived(query, archivedId, { actorId = null, reason = 'hold_expired' } = {}) {
   const { rows } = await query('DELETE FROM archived_artifacts WHERE id=$1 RETURNING id,user_id,name', [archivedId]);
   if (!rows[0]) return null;
+  await query('DELETE FROM secret_proxy_routes WHERE artifact_id=$1', [rows[0].id]);
   await logEvent(query, { userId: rows[0].user_id, artifactId: rows[0].id, name: rows[0].name, action: 'purged', detail: { reason }, actorId });
   return rows[0];
 }
@@ -250,7 +251,10 @@ async function runLifecycle({ actorId = null, now = new Date() } = {}) {
       } catch (err) { summary.errors++; console.error('[lifecycle] user', id, err.message); }
     }
     // Purge archives past their hold, grouped per user for one email each.
-    const { rows: due } = await client.query('SELECT id,user_id FROM archived_artifacts WHERE purge_after <= $1 ORDER BY user_id', [now]);
+    // Permanent deletion only when LIFECYCLE_PURGE=true; otherwise archives are kept.
+    const { rows: due } = L().purge
+      ? await client.query('SELECT id,user_id FROM archived_artifacts WHERE purge_after <= $1 ORDER BY user_id', [now])
+      : { rows: [] };
     const purgedBy = new Map();
     for (const row of due) {
       const done = await db.transaction(query => purgeArchived(query, row.id, { actorId }));
@@ -288,12 +292,13 @@ async function lifecycleStatus(uid, entitlement) {
 
 let timer = null;
 function start() {
-  if (!L().enabled || timer) return;
+  if (!L().enabled) { console.log('[lifecycle] automatic expiry job is off (set LIFECYCLE_ENABLED=true on the live server to turn it on)'); return; }
+  if (timer) return;
   const tick = () => runLifecycle().catch(err => console.error('[lifecycle] run failed:', err.message));
   setTimeout(tick, 60_000).unref();
   timer = setInterval(tick, L().intervalMin * 60_000);
   timer.unref();
-  console.log(`[lifecycle] scheduled every ${L().intervalMin} min (grace ${L().graceDays}d, archive +${L().archiveDays}d, purge +${L().purgeDays}d)`);
+  console.log(`[lifecycle] scheduled every ${L().intervalMin} min (grace ${L().graceDays}d, archive +${L().archiveDays}d, purge ${L().purge ? `+${L().purgeDays}d` : 'off'})`);
 }
 
 module.exports = {

@@ -8,6 +8,7 @@ import { Check, KeyRound, Loader2, User, CreditCard, Crown, AlertCircle } from "
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth";
 import { StudioShell } from "@/components/StudioShell";
+import { AvatarEditor } from "@/components/profile/AvatarEditor";
 
 export const Route = createFileRoute("/settings")({
   component: SettingsPage,
@@ -77,11 +78,17 @@ function SettingsPage() {
   /* ── Profile form ──────────────────────────────────────────────────── */
   const [fullName, setFullName]   = useState("");
   const [email, setEmail]         = useState("");
+  const [details, setDetails] = useState({ bio: "", phone: "", company: "", location: "", website: "" });
+  const setDetail = (k: keyof typeof details) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+    setDetails(d => ({ ...d, [k]: e.target.value }));
   const [profileMsg, setProfileMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
 
   useEffect(() => {
-    if (user) { setFullName(user.full_name); setEmail(user.email); }
+    if (user) {
+      setFullName(user.full_name); setEmail(user.email);
+      setDetails({ bio: user.bio ?? "", phone: user.phone ?? "", company: user.company ?? "", location: user.location ?? "", website: user.website ?? "" });
+    }
   }, [user]);
 
   const saveProfile = async (e: React.FormEvent) => {
@@ -90,7 +97,7 @@ function SettingsPage() {
     setProfileMsg(null);
     const res = await apiFetch<{ error?: string; id?: string }>("/api/settings/profile", {
       method: "PUT",
-      body: JSON.stringify({ full_name: fullName, email }),
+      body: JSON.stringify({ full_name: fullName, email, ...details }),
     });
     setSavingProfile(false);
     if (res.error) setProfileMsg({ ok: false, text: res.error });
@@ -193,6 +200,8 @@ function SettingsPage() {
             <h2 className="font-display text-xl font-semibold">Profile</h2>
           </div>
 
+          <div className="mb-6"><AvatarEditor user={user} onChanged={refresh} /></div>
+
           <form onSubmit={e => void saveProfile(e)} className="space-y-4">
             <div>
               <label className="text-sm font-medium">Username</label>
@@ -223,6 +232,36 @@ function SettingsPage() {
                 className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/30"
               />
             </div>
+            <div>
+              <label htmlFor="p-bio" className="text-sm font-medium">About you <span className="font-normal text-muted-foreground">(optional)</span></label>
+              <textarea id="p-bio" value={details.bio} onChange={setDetail("bio")} maxLength={280} rows={3}
+                placeholder="A line or two about what you make"
+                className="mt-1.5 w-full resize-y rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/30" />
+              <p className="mt-1 text-right text-xs text-muted-foreground">{details.bio.length}/280</p>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="p-phone" className="text-sm font-medium">Phone <span className="font-normal text-muted-foreground">(optional)</span></label>
+                <input id="p-phone" type="tel" inputMode="tel" autoComplete="tel" value={details.phone} onChange={setDetail("phone")}
+                  maxLength={24} placeholder="+91 98765 43210" className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/30" />
+              </div>
+              <div>
+                <label htmlFor="p-company" className="text-sm font-medium">Company <span className="font-normal text-muted-foreground">(optional)</span></label>
+                <input id="p-company" autoComplete="organization" value={details.company} onChange={setDetail("company")}
+                  maxLength={80} className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/30" />
+              </div>
+              <div>
+                <label htmlFor="p-location" className="text-sm font-medium">Location <span className="font-normal text-muted-foreground">(optional)</span></label>
+                <input id="p-location" value={details.location} onChange={setDetail("location")}
+                  maxLength={80} placeholder="City, country" className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/30" />
+              </div>
+              <div>
+                <label htmlFor="p-website" className="text-sm font-medium">Website <span className="font-normal text-muted-foreground">(optional)</span></label>
+                <input id="p-website" type="url" inputMode="url" autoComplete="url" value={details.website} onChange={setDetail("website")}
+                  maxLength={200} placeholder="yoursite.com" className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/30" />
+              </div>
+            </div>
+            <p className="text-xs text-muted-foreground">Your phone number is private: only you and support can see it.</p>
             <div>
               <label className="text-sm font-medium">Role</label>
               <input

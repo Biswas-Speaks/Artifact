@@ -35,8 +35,16 @@ async function gatewayGet(path) {
 async function grantPlan(query, payment) {
   const plan = C.PLAN_BY_ID[payment.plan_id];
   if (!plan || plan.id === 'free') throw fail('Unknown purchased plan');
+  // Renewing the same plan early (as the reminder emails suggest) adds the new
+  // period after the current end, so no paid days are lost. A different plan
+  // replaces the current one from now.
+  const { rows: current } = await query(
+    "SELECT plan_id,current_period_end FROM subscriptions WHERE user_id=$1 AND status='active' ORDER BY current_period_end DESC LIMIT 1",
+    [payment.user_id]);
+  const currentEnd = current[0] ? new Date(current[0].current_period_end).getTime() : 0;
+  const start = current[0]?.plan_id === plan.id && currentEnd > Date.now() ? currentEnd : Date.now();
   await query("UPDATE subscriptions SET status='expired',updated_at=now() WHERE user_id=$1 AND status='active'", [payment.user_id]);
-  const end = new Date(Date.now() + plan.period * DAY);
+  const end = new Date(start + plan.period * DAY);
   const { rows } = await query(
     "INSERT INTO subscriptions (user_id,plan_id,status,current_period_end) VALUES ($1,$2,'active',$3) RETURNING id,plan_id,current_period_end",
     [payment.user_id, plan.id, end]);
@@ -179,4 +187,4 @@ async function webhook(req, res, next) {
   } catch (error) { next(error); }
 }
 
-module.exports = { activateCaptured, gatewayGet, validSignature, webhook, recordFailure, recordRefund };
+module.exports = { activateCaptured, gatewayGet, validSignature, webhook, recordFailure, recordRefund, grantPlan };

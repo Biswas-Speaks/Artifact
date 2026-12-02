@@ -15,6 +15,7 @@ import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AiRouteImport } from './routes/ai'
 import { Route as ArtifactsRouteImport } from './routes/artifacts'
 import { Route as BillingRouteImport } from './routes/billing'
+import { Route as ContactRouteImport } from './routes/contact'
 import { Route as DevelopersRouteImport } from './routes/developers'
 import { Route as DeviceRouteImport } from './routes/device'
 import { Route as DiagramsRouteImport } from './routes/diagrams'
@@ -26,6 +27,7 @@ import { Route as ImagesRouteImport } from './routes/images'
 import { Route as LibraryRouteImport } from './routes/library'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as NotesRouteImport } from './routes/notes'
+import { Route as PaymentTermsRouteImport } from './routes/payment-terms'
 import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as PublishedRouteImport } from './routes/published'
@@ -33,6 +35,8 @@ import { Route as RefundRouteImport } from './routes/refund'
 import { Route as ResetRouteImport } from './routes/reset'
 import { Route as SecretsRouteImport } from './routes/secrets'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as ShippingRouteImport } from './routes/shipping'
+import { Route as TermsRouteImport } from './routes/terms'
 import { Route as ASlugRouteImport } from './routes/a.$slug'
 import { Route as DShareIdRouteImport } from './routes/d.$shareId'
 import { Route as DiagramIdRouteImport } from './routes/diagram.$id'
@@ -68,6 +72,11 @@ const ArtifactsRoute = ArtifactsRouteImport.update({
 const BillingRoute = BillingRouteImport.update({
   id: '/billing',
   path: '/billing',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ContactRoute = ContactRouteImport.update({
+  id: '/contact',
+  path: '/contact',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DevelopersRoute = DevelopersRouteImport.update({
@@ -125,6 +134,11 @@ const NotesRoute = NotesRouteImport.update({
   path: '/notes',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PaymentTermsRoute = PaymentTermsRouteImport.update({
+  id: '/payment-terms',
+  path: '/payment-terms',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PricingRoute = PricingRouteImport.update({
   id: '/pricing',
   path: '/pricing',
@@ -158,6 +172,16 @@ const SecretsRoute = SecretsRouteImport.update({
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ShippingRoute = ShippingRouteImport.update({
+  id: '/shipping',
+  path: '/shipping',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TermsRoute = TermsRouteImport.update({
+  id: '/terms',
+  path: '/terms',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ASlugRoute = ASlugRouteImport.update({
@@ -198,6 +222,7 @@ export interface FileRoutesByFullPath {
   '/ai': typeof AiRoute
   '/artifacts': typeof ArtifactsRoute
   '/billing': typeof BillingRoute
+  '/contact': typeof ContactRoute
   '/developers': typeof DevelopersRoute
   '/device': typeof DeviceRoute
   '/diagrams': typeof DiagramsRoute
@@ -209,6 +234,7 @@ export interface FileRoutesByFullPath {
   '/library': typeof LibraryRoute
   '/login': typeof LoginRoute
   '/notes': typeof NotesRoute
+  '/payment-terms': typeof PaymentTermsRoute
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
   '/published': typeof PublishedRoute
@@ -216,6 +242,8 @@ export interface FileRoutesByFullPath {
   '/reset': typeof ResetRoute
   '/secrets': typeof SecretsRoute
   '/settings': typeof SettingsRoute
+  '/shipping': typeof ShippingRoute
+  '/terms': typeof TermsRoute
   '/a/$slug': typeof ASlugRoute
   '/d/$shareId': typeof DShareIdRoute
   '/diagram/$id': typeof DiagramIdRoute
@@ -230,6 +258,7 @@ export interface FileRoutesByTo {
   '/ai': typeof AiRoute
   '/artifacts': typeof ArtifactsRoute
   '/billing': typeof BillingRoute
+  '/contact': typeof ContactRoute
   '/developers': typeof DevelopersRoute
   '/device': typeof DeviceRoute
   '/diagrams': typeof DiagramsRoute
@@ -241,6 +270,7 @@ export interface FileRoutesByTo {
   '/library': typeof LibraryRoute
   '/login': typeof LoginRoute
   '/notes': typeof NotesRoute
+  '/payment-terms': typeof PaymentTermsRoute
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
   '/published': typeof PublishedRoute
@@ -248,6 +278,8 @@ export interface FileRoutesByTo {
   '/reset': typeof ResetRoute
   '/secrets': typeof SecretsRoute
   '/settings': typeof SettingsRoute
+  '/shipping': typeof ShippingRoute
+  '/terms': typeof TermsRoute
   '/a/$slug': typeof ASlugRoute
   '/d/$shareId': typeof DShareIdRoute
   '/diagram/$id': typeof DiagramIdRoute
@@ -263,6 +295,7 @@ export interface FileRoutesById {
   '/ai': typeof AiRoute
   '/artifacts': typeof ArtifactsRoute
   '/billing': typeof BillingRoute
+  '/contact': typeof ContactRoute
   '/developers': typeof DevelopersRoute
   '/device': typeof DeviceRoute
   '/diagrams': typeof DiagramsRoute
@@ -274,6 +307,7 @@ export interface FileRoutesById {
   '/library': typeof LibraryRoute
   '/login': typeof LoginRoute
   '/notes': typeof NotesRoute
+  '/payment-terms': typeof PaymentTermsRoute
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
   '/published': typeof PublishedRoute
@@ -281,6 +315,8 @@ export interface FileRoutesById {
   '/reset': typeof ResetRoute
   '/secrets': typeof SecretsRoute
   '/settings': typeof SettingsRoute
+  '/shipping': typeof ShippingRoute
+  '/terms': typeof TermsRoute
   '/a/$slug': typeof ASlugRoute
   '/d/$shareId': typeof DShareIdRoute
   '/diagram/$id': typeof DiagramIdRoute
@@ -297,6 +333,7 @@ export interface FileRouteTypes {
     | '/ai'
     | '/artifacts'
     | '/billing'
+    | '/contact'
     | '/developers'
     | '/device'
     | '/diagrams'
@@ -308,6 +345,7 @@ export interface FileRouteTypes {
     | '/library'
     | '/login'
     | '/notes'
+    | '/payment-terms'
     | '/pricing'
     | '/privacy'
     | '/published'
@@ -315,6 +353,8 @@ export interface FileRouteTypes {
     | '/reset'
     | '/secrets'
     | '/settings'
+    | '/shipping'
+    | '/terms'
     | '/a/$slug'
     | '/d/$shareId'
     | '/diagram/$id'
@@ -329,6 +369,7 @@ export interface FileRouteTypes {
     | '/ai'
     | '/artifacts'
     | '/billing'
+    | '/contact'
     | '/developers'
     | '/device'
     | '/diagrams'
@@ -340,6 +381,7 @@ export interface FileRouteTypes {
     | '/library'
     | '/login'
     | '/notes'
+    | '/payment-terms'
     | '/pricing'
     | '/privacy'
     | '/published'
@@ -347,6 +389,8 @@ export interface FileRouteTypes {
     | '/reset'
     | '/secrets'
     | '/settings'
+    | '/shipping'
+    | '/terms'
     | '/a/$slug'
     | '/d/$shareId'
     | '/diagram/$id'
@@ -361,6 +405,7 @@ export interface FileRouteTypes {
     | '/ai'
     | '/artifacts'
     | '/billing'
+    | '/contact'
     | '/developers'
     | '/device'
     | '/diagrams'
@@ -372,6 +417,7 @@ export interface FileRouteTypes {
     | '/library'
     | '/login'
     | '/notes'
+    | '/payment-terms'
     | '/pricing'
     | '/privacy'
     | '/published'
@@ -379,6 +425,8 @@ export interface FileRouteTypes {
     | '/reset'
     | '/secrets'
     | '/settings'
+    | '/shipping'
+    | '/terms'
     | '/a/$slug'
     | '/d/$shareId'
     | '/diagram/$id'
@@ -394,6 +442,7 @@ export interface RootRouteChildren {
   AiRoute: typeof AiRoute
   ArtifactsRoute: typeof ArtifactsRoute
   BillingRoute: typeof BillingRoute
+  ContactRoute: typeof ContactRoute
   DevelopersRoute: typeof DevelopersRoute
   DeviceRoute: typeof DeviceRoute
   DiagramsRoute: typeof DiagramsRoute
@@ -405,6 +454,7 @@ export interface RootRouteChildren {
   LibraryRoute: typeof LibraryRoute
   LoginRoute: typeof LoginRoute
   NotesRoute: typeof NotesRoute
+  PaymentTermsRoute: typeof PaymentTermsRoute
   PricingRoute: typeof PricingRoute
   PrivacyRoute: typeof PrivacyRoute
   PublishedRoute: typeof PublishedRoute
@@ -412,6 +462,8 @@ export interface RootRouteChildren {
   ResetRoute: typeof ResetRoute
   SecretsRoute: typeof SecretsRoute
   SettingsRoute: typeof SettingsRoute
+  ShippingRoute: typeof ShippingRoute
+  TermsRoute: typeof TermsRoute
   ASlugRoute: typeof ASlugRoute
   DShareIdRoute: typeof DShareIdRoute
   DiagramIdRoute: typeof DiagramIdRoute
@@ -462,6 +514,13 @@ declare module '@tanstack/react-router' {
       path: '/billing'
       fullPath: '/billing'
       preLoaderRoute: typeof BillingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/contact': {
+      id: '/contact'
+      path: '/contact'
+      fullPath: '/contact'
+      preLoaderRoute: typeof ContactRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/developers': {
@@ -541,6 +600,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof NotesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/payment-terms': {
+      id: '/payment-terms'
+      path: '/payment-terms'
+      fullPath: '/payment-terms'
+      preLoaderRoute: typeof PaymentTermsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/pricing': {
       id: '/pricing'
       path: '/pricing'
@@ -588,6 +654,20 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/shipping': {
+      id: '/shipping'
+      path: '/shipping'
+      fullPath: '/shipping'
+      preLoaderRoute: typeof ShippingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/terms': {
+      id: '/terms'
+      path: '/terms'
+      fullPath: '/terms'
+      preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/a/$slug': {
@@ -642,6 +722,7 @@ const rootRouteChildren: RootRouteChildren = {
   AiRoute: AiRoute,
   ArtifactsRoute: ArtifactsRoute,
   BillingRoute: BillingRoute,
+  ContactRoute: ContactRoute,
   DevelopersRoute: DevelopersRoute,
   DeviceRoute: DeviceRoute,
   DiagramsRoute: DiagramsRoute,
@@ -653,6 +734,7 @@ const rootRouteChildren: RootRouteChildren = {
   LibraryRoute: LibraryRoute,
   LoginRoute: LoginRoute,
   NotesRoute: NotesRoute,
+  PaymentTermsRoute: PaymentTermsRoute,
   PricingRoute: PricingRoute,
   PrivacyRoute: PrivacyRoute,
   PublishedRoute: PublishedRoute,
@@ -660,6 +742,8 @@ const rootRouteChildren: RootRouteChildren = {
   ResetRoute: ResetRoute,
   SecretsRoute: SecretsRoute,
   SettingsRoute: SettingsRoute,
+  ShippingRoute: ShippingRoute,
+  TermsRoute: TermsRoute,
   ASlugRoute: ASlugRoute,
   DShareIdRoute: DShareIdRoute,
   DiagramIdRoute: DiagramIdRoute,

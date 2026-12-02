@@ -23,6 +23,9 @@ test('defaults: 5-day grace, archive 10 days later, purge after 90', () => {
   assert.deepEqual(
     { g: C.LIFECYCLE.graceDays, a: C.LIFECYCLE.archiveDays, p: C.LIFECYCLE.purgeDays },
     { g: 5, a: 10, p: 90 });
+  // Never runs or deletes unless explicitly turned on.
+  assert.equal(C.LIFECYCLE.enabled, false);
+  assert.equal(C.LIFECYCLE.purge, false);
 });
 
 test('grace boundaries: day 4.9 still paid, day 5.1 free, cancelled never in grace', () => {

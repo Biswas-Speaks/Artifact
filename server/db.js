@@ -335,6 +335,42 @@ async function init() {
   await q(`CREATE INDEX IF NOT EXISTS user_addons_user_idx ON user_addons(user_id, expires_at DESC)`);
   await q(`CREATE UNIQUE INDEX IF NOT EXISTS user_addons_payment_idx ON user_addons(payment_id) WHERE payment_id IS NOT NULL`);
 
+  // ── Profile details + picture (picture bytes live in their own table so
+  //    user lookups stay small; avatar_version busts browser caches) ──
+  for (const sql of [
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS bio            TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS phone          TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS company        TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS location       TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS website        TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_version INTEGER NOT NULL DEFAULT 0`,
+  ]) await q(sql);
+  await q(`CREATE TABLE IF NOT EXISTS user_avatars (
+    user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    mime TEXT NOT NULL, data BYTEA NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+
+  // ── Visitor tracking (written in batches by services/analytics.js) ──
+  await q(`CREATE TABLE IF NOT EXISTS site_visits (
+    id BIGSERIAL PRIMARY KEY,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    site_kind TEXT NOT NULL, artifact_id UUID, host TEXT NOT NULL, path TEXT NOT NULL,
+    ip INET, visitor_hash TEXT NOT NULL,
+    country TEXT, region TEXT, city TEXT,
+    browser TEXT, os TEXT, device TEXT, is_bot BOOLEAN NOT NULL DEFAULT FALSE, bot_name TEXT,
+    ref_host TEXT, ref_url TEXT, utm_source TEXT, status SMALLINT NOT NULL DEFAULT 200)`);
+  await q(`CREATE INDEX IF NOT EXISTS site_visits_time_idx ON site_visits(created_at DESC)`);
+  await q(`CREATE INDEX IF NOT EXISTS site_visits_artifact_idx ON site_visits(artifact_id, created_at DESC) WHERE artifact_id IS NOT NULL`);
+  await q(`CREATE INDEX IF NOT EXISTS site_visits_host_idx ON site_visits(host, created_at DESC)`);
+
+  // ── Contact form messages (IP kept only as a salted hash) ──
+  await q(`CREATE TABLE IF NOT EXISTS contact_messages (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    name TEXT NOT NULL, email TEXT NOT NULL, topic TEXT NOT NULL, message TEXT NOT NULL,
+    ip_hash TEXT, status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','handled')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), handled_at TIMESTAMPTZ)`);
+  await q(`CREATE INDEX IF NOT EXISTS contact_messages_status_idx ON contact_messages(status, created_at DESC)`);
+
   // ── Plan expiry lifecycle: keep choices, offline marks, archive, audit, notices ──
   for (const sql of [
     `ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS keep_online BOOLEAN NOT NULL DEFAULT FALSE`,
@@ -432,6 +468,31 @@ async function init() {
     console.error('[db] user_secrets migration error:', err.message);
     throw err;
   }
+
+  // ── Secret Proxy. No FK to artifacts on purpose: archiving moves the artifact
+  //    row out and back, and its proxy settings must survive that. Routes are
+  //    removed when the owner deletes the artifact or its archive is purged.
+  await q(`CREATE TABLE IF NOT EXISTS secret_proxy_routes (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    artifact_id UUID NOT NULL,
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    secret_id UUID REFERENCES user_secrets(id) ON DELETE SET NULL,
+    name TEXT NOT NULL, upstream TEXT NOT NULL,
+    inject_type TEXT NOT NULL DEFAULT 'header' CHECK (inject_type IN ('header','query')),
+    inject_name TEXT NOT NULL DEFAULT 'Authorization',
+    inject_template TEXT NOT NULL DEFAULT 'Bearer {{secret}}',
+    methods TEXT[] NOT NULL DEFAULT ARRAY['GET'],
+    per_minute INTEGER NOT NULL DEFAULT 30, per_day INTEGER NOT NULL DEFAULT 200,
+    allowed_origins TEXT[] NOT NULL DEFAULT '{}',
+    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (artifact_id, name))`);
+  await q(`CREATE INDEX IF NOT EXISTS secret_proxy_routes_user_idx ON secret_proxy_routes(user_id)`);
+  await q(`CREATE TABLE IF NOT EXISTS secret_proxy_usage (
+    route_id UUID NOT NULL REFERENCES secret_proxy_routes(id) ON DELETE CASCADE,
+    day DATE NOT NULL, calls INTEGER NOT NULL DEFAULT 0, errors INTEGER NOT NULL DEFAULT 0, blocked INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (route_id, day))`);
+
 
   // ── Artifact collaborators (shared editing / viewing) ──────────────────
   try {

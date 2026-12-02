@@ -78,3 +78,23 @@ test('MCP note tells the assistant not to retry and to share the upgrade link', 
   assert.match(note, /pricing\?limit=published/);
   assert.equal(assistantNote({ error: 'other' }), '');
 });
+
+test('renewing the same plan early keeps the remaining days; a different plan starts now', async () => {
+  const { grantPlan } = require('../server/services/payments');
+  const DAY = 86_400_000;
+  const run = async (current, planId) => {
+    let inserted;
+    const query = async (sql, params) => {
+      if (/^SELECT plan_id,current_period_end/.test(sql)) return { rows: current ? [current] : [] };
+      if (/^INSERT INTO subscriptions/.test(sql)) { inserted = params[2]; return { rows: [{ id: 's', plan_id: params[1], current_period_end: params[2] }] }; }
+      return { rows: [] };
+    };
+    await grantPlan(query, { plan_id: planId, user_id: 'u' });
+    return (inserted.getTime() - Date.now()) / DAY;
+  };
+  const in3 = new Date(Date.now() + 3 * DAY);
+  assert.ok(Math.abs(await run({ plan_id: 'creator', current_period_end: in3 }, 'creator') - 33) < 0.01, 'same plan: 3 left + 30');
+  assert.ok(Math.abs(await run({ plan_id: 'nano', current_period_end: in3 }, 'creator') - 30) < 0.01, 'different plan: 30 from now');
+  assert.ok(Math.abs(await run({ plan_id: 'creator', current_period_end: new Date(Date.now() - DAY) }, 'creator') - 30) < 0.01, 'lapsed: 30 from now');
+  assert.ok(Math.abs(await run(null, 'creator') - 30) < 0.01, 'first purchase');
+});
