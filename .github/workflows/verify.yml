@@ -32,7 +32,11 @@ jobs:
           export DATABASE_URL="$E2E_DATABASE_URL" NODE_ENV=development PORT=3901 HOST=127.0.0.1 \
             BASE_DOMAIN=localhost SITE_URL=http://localhost:3901 PUBLIC_PROTO=http PUBLIC_PORT=3901 COOKIE_SECURE=false \
             JWT_SECRET="$(openssl rand -hex 32)" KEY_ENCRYPTION_SECRET="$(openssl rand -base64 32)" DOTENV_CONFIG_PATH=/dev/null \
-            E2E_OAUTH_SECRET="$(openssl rand -hex 24)"
+            E2E_OAUTH_SECRET="$(openssl rand -hex 24)" E2E_WEBHOOK_SECRET="$(openssl rand -hex 24)" \
+            LIFECYCLE_PURGE=true
+          # Disposable CI database only: the lifecycle scenario exercises purge, and the
+          # add-on scenario signs webhooks with the same secret the server checks.
+          export RAZORPAY_WEBHOOK_SECRET="$E2E_WEBHOOK_SECRET"
           export OAUTH_CLIENTS="[{\"id\":\"e2e\",\"name\":\"E2E\",\"secret\":\"$E2E_OAUTH_SECRET\",\"redirect_uris\":[\"http://localhost/callback\"]}]"
           node server/index.js > server.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://localhost:3901/healthz && break; sleep 1; done
