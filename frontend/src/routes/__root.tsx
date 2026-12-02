@@ -11,6 +11,7 @@ import { Footer } from "../components/Footer";
 import { AuthProvider } from "../lib/auth";
 import { LimitReachedDialog } from "../components/billing/LimitReachedDialog";
 import { TopProgress } from "../components/loading/TopProgress";
+import { MiniNote } from "../components/notes/MiniNote";
 
 function NotFoundComponent() {
   return (
@@ -88,6 +89,7 @@ function RootComponent() {
       </main>
       {!isEditor && <Footer />}
       <LimitReachedDialog />
+      <MiniNote />
     </AuthProvider>
   );
 }

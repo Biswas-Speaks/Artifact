@@ -3,12 +3,14 @@ import { Loader2 } from 'lucide-react';
 import type { RichEditorHandle } from '@/lib/affine';
 
 /**
- * AFFiNE rich editor for a notebook. Mount it with a `key` that changes when a
+ * Rich editor for a notebook (open-source BlockSuite engine, credited on About). Mount it with a `key` that changes when a
  * different notebook (or a reloaded version) is shown: the editor imports
  * `markdown` once on mount and then reports edits through `onChange`.
  */
-export function RichNotebookEditor({ markdown, onChange, readOnly, onUnavailable }: {
+export function RichNotebookEditor({ markdown, onChange, readOnly, onUnavailable, tone }: {
   markdown: string;
+  /** Force light/dark editor colours (a coloured page); default follows the app theme. */
+  tone?: 'light' | 'dark';
   onChange: (markdown: string) => void;
   readOnly?: boolean;
   /** Called when the editor bundle fails to load, so the page can fall back. */
@@ -44,12 +46,12 @@ export function RichNotebookEditor({ markdown, onChange, readOnly, onUnavailable
   useEffect(() => { handle.current?.setReadonly(!!readOnly); }, [readOnly, status]);
 
   // AFFiNE themes key off data-theme; follow the app's light/dark toggle.
-  const [theme, setTheme] = useState(() => (document.documentElement.classList.contains('dark') ? 'dark' : 'light'));
+  const [theme, setTheme] = useState(() => tone ?? (document.documentElement.classList.contains('dark') ? 'dark' : 'light'));
   useEffect(() => {
     const root = document.documentElement;
     // BlockSuite's ThemeService reads <html data-theme>, so mirror it there too.
     const sync = () => {
-      const next = root.classList.contains('dark') ? 'dark' : 'light';
+      const next = tone ?? (root.classList.contains('dark') ? 'dark' : 'light');
       if (root.dataset.theme !== next) root.dataset.theme = next;
       setTheme(next);
     };
@@ -57,13 +59,13 @@ export function RichNotebookEditor({ markdown, onChange, readOnly, onUnavailable
     const observer = new MutationObserver(sync);
     observer.observe(root, { attributes: true, attributeFilter: ['class'] });
     return () => { observer.disconnect(); delete root.dataset.theme; };
-  }, []);
+  }, [tone]);
 
   return (
-    <div className="relative min-h-[55vh] bg-background" data-theme={theme}>
+    <div className="relative min-h-[55vh]" data-theme={theme}>
       {status === 'loading' && (
         <div className="absolute inset-0 flex items-center justify-center gap-2 text-sm text-muted-foreground">
-          <Loader2 size={16} className="animate-spin" /> Loading the AFFiNE editor…
+          <Loader2 size={16} className="animate-spin" /> Loading the editor…
         </div>
       )}
       {status === 'error' && (

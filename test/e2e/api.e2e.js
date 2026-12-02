@@ -496,6 +496,92 @@ test('neronote sharing: view/comment/edit roles, owner-only actions, comments, l
   assert.equal(rows[0].n, 0);
 });
 
+test('neronote page design: style validation, own images only, role checks, templates, published style', async () => {
+  const owner = await signup('pia');
+  const ed = await signup('eli');
+  const view = await signup('vic');
+  const stranger = await signup('sam');
+  await owner.post('/api/notes/workspace');
+  const addImage = async (c, name) => (await db.query(
+    "INSERT INTO images (user_id,public_id,name,url,bytes) VALUES ($1,$2,$3,$4,10) RETURNING id,url",
+    [c.id, `e2e/${run}/${name}`, name, `https://res.cloudinary.com/e2e/image/upload/v1/${run}-${name}.png`])).rows[0];
+  const ownerImg = await addImage(owner, 'paper');
+  const edImg = await addImage(ed, 'mine');
+  const strangerImg = await addImage(stranger, 'theirs');
+
+  // Templates on create.
+  const made = await owner.post('/api/notes/notebooks', { title: 'Standup', template: 'meeting' });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const nb = made.body.notebook;
+  assert.match(nb.body, /^# Meeting notes/);
+  assert.equal(nb.page_style.paper, 'lined');
+  assert.equal((await owner.post('/api/notes/notebooks', { title: 'x', template: 'nope' })).status, 400);
+  assert.equal((await owner.post('/api/notes/notebooks', { title: 'x', template: crypto.randomUUID() })).status, 404);
+  const base = `/api/notes/notebooks/${nb.id}`;
+  await owner.post(`${base}/members`, { identifier: ed.username, role: 'editor' });
+  await owner.post(`${base}/members`, { identifier: view.username, role: 'viewer' });
+
+  // Validation.
+  const style = { width: 'wide', color: '#0f172a', paper: 'grid', publish: true };
+  assert.equal((await owner.patch(`${base}/style`, { style: { color: 'red' } })).status, 400);
+  assert.equal((await owner.patch(`${base}/style`, { style: { width: 'giant' } })).status, 400);
+  assert.equal((await owner.patch(`${base}/style`, { style: { image: { id: ownerImg.id, opacity: 150 } } })).status, 400);
+  const set = await owner.patch(`${base}/style`, { style });
+  assert.equal(set.status, 200); assert.equal(set.body.notebook.page_style.color, '#0f172a');
+  assert.equal(set.body.notebook.revision, nb.revision, 'style changes do not bump the text revision');
+
+  // Background images: only your own; the URL always comes from the database.
+  assert.equal((await owner.patch(`${base}/style`, { style: { ...style, image: { id: strangerImg.id } } })).status, 400, "someone else's image");
+  const withImg = await owner.patch(`${base}/style`, { style: { ...style, image: { id: ownerImg.id, url: 'https://evil.example/x.png', opacity: 40, fit: 'tile', blur: 2 } } });
+  assert.equal(withImg.status, 200);
+  assert.equal(withImg.body.notebook.page_style.image.url, ownerImg.url, 'client URL ignored');
+  assert.equal(withImg.body.notebook.page_style.image.opacity, 40);
+
+  // Roles: editors change it (keeping the owner's image, or using their own), viewers and strangers cannot.
+  const keep = await ed.patch(`${base}/style`, { style: { ...withImg.body.notebook.page_style, paper: 'dots' } });
+  assert.equal(keep.status, 200); assert.equal(keep.body.notebook.page_style.image.url, ownerImg.url);
+  assert.equal((await ed.patch(`${base}/style`, { style: { ...style, image: { id: edImg.id } } })).body.notebook.page_style.image.url, edImg.url);
+  assert.equal((await ed.patch(`${base}/style`, { style: { ...style, image: { id: strangerImg.id } } })).status, 400);
+  assert.equal((await view.patch(`${base}/style`, { style })).status, 403);
+  assert.equal((await stranger.patch(`${base}/style`, { style })).status, 404);
+  assert.equal((await view.get(base)).body.notebook.page_style.paper, 'grid', 'viewers see the style');
+  const tok = await ed.post('/api/tokens', { name: 'mcp', scopes: ['notes:read', 'notes:write'], expiresInDays: 1 });
+  assert.notEqual((await client().patch(`${base}/style`, { style }, { authorization: `Bearer ${tok.body.token}` })).status, 200, 'API tokens cannot change the style');
+
+  // Published page uses the style only when asked.
+  await owner.patch(`${base}/style`, { style: { ...style, image: { id: ownerImg.id, opacity: 30 } } });
+  const wsSlug = (await owner.get('/api/notes/workspace')).body.workspace.slug;
+  let rev = (await owner.get(base)).body.notebook.revision;
+  assert.equal((await owner.post(`${base}/publish`, { revision: rev })).status, 200);
+  let page = await site(`${wsSlug}.localhost`, `/${nb.slug}`);
+  assert.equal(page.status, 200);
+  assert.match(page.body, /background-color:#0f172a/);
+  assert.ok(page.body.includes(`url("${ownerImg.url}")`));
+  assert.match(page.body, /class="paper"/);
+  await owner.patch(`${base}/style`, { style: { ...style, publish: false } });
+  rev = (await owner.get(base)).body.notebook.revision;
+  await owner.post(`${base}/publish`, { revision: rev });
+  page = await site(`${wsSlug}.localhost`, `/${nb.slug}`);
+  assert.doesNotMatch(page.body, /background-color:#0f172a/, 'publish:false keeps the plain page');
+
+  // Own templates.
+  assert.equal((await owner.post('/api/notes/templates', { name: '', body: 'x' })).status, 400);
+  assert.equal((await owner.post('/api/notes/templates', { name: 'x'.repeat(81), body: 'x' })).status, 400);
+  const tpl = await ed.post('/api/notes/templates', { name: 'Retro', body: '# Retro\n\n- went well', style: { paper: 'dots', image: { id: ownerImg.id } } });
+  assert.equal(tpl.status, 201);
+  assert.equal(tpl.body.template.page_style.image, null, "someone else's image is dropped from a template");
+  assert.equal((await ed.get('/api/notes/templates')).body.templates.length, 1);
+  assert.equal((await owner.get('/api/notes/templates')).body.templates.length, 0, 'templates are private');
+  assert.equal((await owner.post('/api/notes/notebooks', { title: 'Steal', template: tpl.body.template.id })).status, 404);
+  assert.equal((await owner.del(`/api/notes/templates/${tpl.body.template.id}`)).status, 404);
+  await ed.post('/api/notes/workspace');
+  const fromTpl = await ed.post('/api/notes/notebooks', { title: 'Sprint 1 retro', template: tpl.body.template.id });
+  assert.equal(fromTpl.status, 201); assert.equal(fromTpl.body.notebook.body, '# Retro\n\n- went well');
+  assert.equal(fromTpl.body.notebook.page_style.paper, 'dots');
+  assert.equal((await ed.del(`/api/notes/templates/${tpl.body.template.id}`)).status, 200);
+  assert.equal((await ed.get('/api/notes/templates')).body.templates.length, 0);
+});
+
 test('secret proxy: owner-only setup, plan limit, origin/rate/path/method checks, no secret leaks, MCP read-only', async () => {
   const pat = await signup('pat');
   const art = await pat.post('/api/artifacts', { name: 'Proxy site', type: 'web' });

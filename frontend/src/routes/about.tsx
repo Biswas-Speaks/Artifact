@@ -38,6 +38,14 @@ function About() {
             </ul>
           </div>
         </div>
+        <div className="mt-10 border-t border-border pt-6 text-xs text-muted-foreground">
+          <h2 className="font-display text-sm font-semibold text-foreground">Open-source credits</h2>
+          <p className="mt-2 max-w-3xl">
+            Neronote's rich editor is built on <a className="underline hover:text-foreground" href="https://github.com/toeverything/blocksuite" target="_blank" rel="noreferrer">BlockSuite</a> and
+            the <a className="underline hover:text-foreground" href="https://github.com/toeverything/AFFiNE" target="_blank" rel="noreferrer">AFFiNE</a> theme by toeverything, licensed under MPL-2.0.
+            Icons by <a className="underline hover:text-foreground" href="https://lucide.dev" target="_blank" rel="noreferrer">Lucide</a> (ISC).
+          </p>
+        </div>
       </section>
     </div>
   );

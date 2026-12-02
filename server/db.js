@@ -577,6 +577,17 @@ async function init() {
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
   )`);
   await q(`CREATE INDEX IF NOT EXISTS notebook_comments_nb_idx ON notebook_comments(notebook_id, created_at)`);
+  // Neronote page design (additive): page style per notebook, the style shown
+  // on the published page, and people's own templates.
+  await q(`ALTER TABLE notebooks ADD COLUMN IF NOT EXISTS page_style JSONB`);
+  await q(`ALTER TABLE notebooks ADD COLUMN IF NOT EXISTS live_style JSONB`);
+  await q(`CREATE TABLE IF NOT EXISTS notebook_templates (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', page_style JSONB,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`);
+  await q(`CREATE INDEX IF NOT EXISTS notebook_templates_user_idx ON notebook_templates(user_id, created_at)`);
   await q(`CREATE TABLE IF NOT EXISTS api_tokens (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     name TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, scopes TEXT[] NOT NULL,

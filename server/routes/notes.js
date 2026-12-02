@@ -5,6 +5,7 @@ const { claimSubdomain } = require('../services/subdomains');
 const { validateSubdomain } = require('../names');
 const { getEntitlements } = require('../entitlements');
 const { limitError } = require('../services/limits');
+const noteStyle = require('../services/note-style');
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const noteSlug = value => typeof value === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value) && value.length <= 80;
 const colors = ['blue', 'red', 'green', 'silver', 'amber', 'violet', 'golden', 'coral'];
@@ -99,14 +100,29 @@ module.exports = function register(router, { q, transaction, requireDB, requireA
   router.post('/notes/notebooks', requireDB, requireAuth, wrap(async (req, res) => {
     const title = req.body?.title;
     const slug = req.body?.slug || 'notebook-' + crypto.randomBytes(4).toString('hex');
+    const template = req.body?.template;
     if (typeof title !== 'string' || !title.trim() || title.length > 200 || !noteSlug(slug)) throw fail('Provide a title and valid notebook slug');
+    if (template !== undefined && (typeof template !== 'string' || template.length > 64)) throw fail('Unknown template');
     const result = await transaction(async query => {
       await query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [req.uid]);
       const ws = await workspace(req.uid, query);
       const count = await query('SELECT COUNT(*)::int AS n FROM notebooks WHERE workspace_id=$1', [ws.id]);
       const { limits } = await getEntitlements(req.uid, query);
       if (count.rows[0].n >= limits.notebooks) throw limitError('notebooks', count.rows[0].n, limits.notebooks);
-      const { rows } = await query('INSERT INTO notebooks (workspace_id,title,slug,updated_by) VALUES ($1,$2,$3,$4) RETURNING *', [ws.id, title.trim(), slug, req.uid]);
+      // Starting text and page style from a built-in or one of my own templates.
+      let body = '', style = null;
+      if (template) {
+        const { builtinTemplate } = await noteStyle.load();
+        const builtin = builtinTemplate(template);
+        if (builtin) { body = builtin.body; style = await noteStyle.resolveStyle(query, req.uid, builtin.style); }
+        else if (/^[0-9a-f-]{36}$/.test(template)) {
+          const own = await query('SELECT body,page_style FROM notebook_templates WHERE id=$1 AND user_id=$2', [template, req.uid]);
+          if (!own.rows[0]) throw fail('Template not found', 404);
+          body = own.rows[0].body;
+          style = own.rows[0].page_style ? await noteStyle.resolveStyle(query, req.uid, own.rows[0].page_style, own.rows[0].page_style) : null;
+        } else throw fail('Unknown template');
+      }
+      const { rows } = await query('INSERT INTO notebooks (workspace_id,title,slug,updated_by,body,page_style) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *', [ws.id, title.trim(), slug, req.uid, body, style]);
       return present({ ...rows[0], ws_slug: ws.slug, owner_id: req.uid }, 'owner');
     });
     res.status(201).json({ notebook: result });
@@ -132,13 +148,45 @@ module.exports = function register(router, { q, transaction, requireDB, requireA
     if (!rows[0]) throw fail('Someone else saved this notebook. Reload before saving; keep a copy of your edits.', 409);
     res.json({ notebook: present({ ...rows[0], ws_slug: row.ws_slug, owner_id: row.owner_id }, role) });
   }));
+  /** Page style: owner and editors change it, everyone with access sees it. */
+  router.patch('/notes/notebooks/:id/style', requireDB, requireAuth, requireUUID, wrap(async (req, res) => {
+    const { row, role } = await notebookAccess(q, req.params.id, req.uid, 'editor');
+    const style = await noteStyle.resolveStyle(q, req.uid, req.body?.style, row.page_style);
+    const { rows } = await q('UPDATE notebooks SET page_style=$1 WHERE id=$2 RETURNING *', [style, req.params.id]);
+    res.json({ notebook: present({ ...rows[0], ws_slug: row.ws_slug, owner_id: row.owner_id }, role) });
+  }));
+
+  /** My own templates (built-ins ship with the app in shared/note-templates.mjs). */
+  router.get('/notes/templates', requireDB, requireAuth, wrap(async (req, res) => {
+    const { rows } = await q('SELECT id,name,body,page_style,created_at FROM notebook_templates WHERE user_id=$1 ORDER BY created_at DESC', [req.uid]);
+    res.set('Cache-Control', 'no-store').json({ templates: rows });
+  }));
+  router.post('/notes/templates', requireDB, requireAuth, wrap(async (req, res) => {
+    const { name, body } = noteStyle.checkTemplate(req.body || {}, C.MAX_NOTEBOOK_BYTES);
+    const template = await transaction(async query => {
+      await query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [req.uid]);
+      const { rows: [{ n }] } = await query('SELECT COUNT(*)::int AS n FROM notebook_templates WHERE user_id=$1', [req.uid]);
+      if (n >= noteStyle.MAX_TEMPLATES) throw fail(`You can keep up to ${noteStyle.MAX_TEMPLATES} templates. Delete one first.`, 409);
+      const style = await noteStyle.resolveStyle(query, req.uid, req.body?.style ?? null, null, { dropForeignImage: true });
+      const { rows } = await query('INSERT INTO notebook_templates (user_id,name,body,page_style) VALUES ($1,$2,$3,$4) RETURNING id,name,body,page_style,created_at', [req.uid, name, body, style]);
+      return rows[0];
+    });
+    res.status(201).json({ template });
+  }));
+  router.delete('/notes/templates/:id', requireDB, requireAuth, requireUUID, wrap(async (req, res) => {
+    const { rowCount } = await q('DELETE FROM notebook_templates WHERE id=$1 AND user_id=$2', [req.params.id, req.uid]);
+    if (!rowCount) throw fail('Template not found', 404);
+    res.json({ ok: true });
+  }));
+
   for (const action of ['publish', 'unpublish']) router.post(`/notes/notebooks/:id/${action}`, requireDB, requireAuth, requireUUID, requireVerified, wrap(async (req, res) => {
     await notebookAccess(q, req.params.id, req.uid, 'owner');
     const ws = await workspace(req.uid);
     const revision = req.body?.revision;
     if (!Number.isSafeInteger(revision)) throw fail('Expected current notebook revision');
     const { rows } = await q(`UPDATE notebooks SET published=$1,live_body=CASE WHEN $1 THEN body ELSE NULL END,
-      live_title=CASE WHEN $1 THEN title ELSE NULL END,revision=revision+1,updated_at=now()
+      live_title=CASE WHEN $1 THEN title ELSE NULL END,
+      live_style=CASE WHEN $1 AND COALESCE((page_style->>'publish')::boolean, TRUE) THEN page_style ELSE NULL END,revision=revision+1,updated_at=now()
       WHERE id=$2 AND workspace_id=$3 AND revision=$4 RETURNING *`, [action === 'publish', req.params.id, ws.id, revision]);
     if (!rows[0]) throw fail('Notebook changed; reload before publishing', 409);
     res.json({ notebook: present({ ...rows[0], ws_slug: ws.slug, owner_id: req.uid }, 'owner') });

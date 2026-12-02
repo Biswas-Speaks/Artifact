@@ -397,6 +397,36 @@
 .affine-host .biswa-affine { min-height: 55vh; display: block; }
 .affine-host affine-page-root { padding-top: 12px; }
 
+/* Neronote paper: the page sits in the middle like a sheet of paper. A styled
+   page shows through the rich editor, and a coloured page sets its text colour. */
+.neronote-paper .biswa-affine, .neronote-paper affine-page-root, .neronote-paper .affine-page-viewport, .neronote-paper editor-host {
+  --affine-background-primary-color: transparent !important; background: transparent !important;
+}
+/* BlockSuite sets its colour variables on every block (.affine-block-component.light),
+   so a coloured page overrides them at that level. */
+.neronote-paper[data-ink] .biswa-affine,
+.neronote-paper[data-ink] .affine-host .affine-block-component,
+.neronote-paper[data-ink] .affine-host affine-page-root {
+  --affine-text-primary-color: var(--paper-ink) !important;
+  --affine-text-secondary-color: var(--paper-ink-soft) !important;
+  --affine-text-disable-color: var(--paper-ink-faint) !important;
+  --affine-placeholder-color: var(--paper-ink-faint) !important;
+  --affine-icon-color: var(--paper-ink-soft) !important;
+  --affine-border-color: var(--paper-ink-faint) !important;
+  color: var(--paper-ink);
+}
+.neronote-paper textarea, .neronote-paper .markdown-body { color: inherit; }
+.markdown-body img { max-width: 100%; height: auto; border-radius: 8px; }
+/* Fullscreen / focus: only the page, scrolling inside. */
+.neronote-stage:fullscreen { overflow: auto; background: var(--background); padding: 24px 16px; }
+.neronote-stage:fullscreen .neronote-paper { margin-inline: auto; }
+/* Present mode: slide typography scales with the slide (container query units). */
+.present-slide h1 { font-size: 2.2em; margin-top: 0; }
+.present-slide h2 { font-size: 1.7em; margin-top: 0; }
+.present-slide h3 { font-size: 1.3em; }
+.present-slide > * + * { margin-top: .7em; }
+.present-slide img { max-height: 60cqw; margin-inline: auto; }
+
 /* Developer page illustration */
 @keyframes dev-flow { to { stroke-dashoffset: -28; } }
 @keyframes dev-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12); } }

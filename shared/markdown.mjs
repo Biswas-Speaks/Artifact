@@ -9,7 +9,8 @@
  *
  * Supported: # headings, paragraphs, line breaks, **bold**, *italic*, _italic_,
  * ~~strike~~, `code`, fenced ``` code blocks, > quotes, - / * / + lists,
- * 1. ordered lists, - [ ] / - [x] task lists, --- rules and [text](url) links.
+ * 1. ordered lists, - [ ] / - [x] task lists, --- rules, [text](url) links and
+ * ![alt](https://…) images (https only).
  */
 
 const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -19,6 +20,10 @@ const SAFE_URL = /^(https?:\/\/|mailto:|\/(?!\/)|#)/i;
 // Private-use sentinels delimit stashed code spans; they cannot be typed by accident.
 const CODE_OPEN = '';
 const CODE_CLOSE = '';
+const IMG_OPEN = '';
+const IMG_CLOSE = '';
+// Image sources: https only, no characters that could leave the attribute.
+const SAFE_IMG = /^https:\/\/[^\s"'<>\\]+$/i;
 
 /** Render inline markup inside an already block-split line. */
 function inline(text) {
@@ -26,6 +31,12 @@ function inline(text) {
   let out = escapeHtml(text).replace(/`([^`]+)`/g, (_, code) => {
     codeSpans.push(code);
     return `${CODE_OPEN}${codeSpans.length - 1}${CODE_CLOSE}`;
+  });
+  const images = [];
+  out = out.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (match, alt, url) => {
+    if (!SAFE_IMG.test(url.replace(/&amp;/g, '&'))) return alt;
+    images.push(`<img src="${url}" alt="${alt}" loading="lazy" referrerpolicy="no-referrer">`);
+    return `${IMG_OPEN}${images.length - 1}${IMG_CLOSE}`;
   });
   out = out
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (match, label, url) => {
@@ -39,7 +50,9 @@ function inline(text) {
     .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>')
     .replace(/(^|[\s(])_([^_\s][^_]*)_(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>')
     .replace(/~~([^~]+)~~/g, '<del>$1</del>');
-  return out.replace(new RegExp(`${CODE_OPEN}(\\d+)${CODE_CLOSE}`, 'g'), (_, i) => `<code>${codeSpans[Number(i)]}</code>`);
+  return out
+    .replace(new RegExp(`${CODE_OPEN}(\\d+)${CODE_CLOSE}`, 'g'), (_, i) => `<code>${codeSpans[Number(i)]}</code>`)
+    .replace(new RegExp(`${IMG_OPEN}(\\d+)${IMG_CLOSE}`, 'g'), (_, i) => images[Number(i)]);
 }
 
 /**
@@ -124,7 +137,8 @@ export function renderMarkdown(source) {
 export function markdownExcerpt(source, max = 160) {
   const text = String(source ?? '')
     .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/[#>*_`~\-[\]()]/g, ' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/[#>*_`~\-[\]()!]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;

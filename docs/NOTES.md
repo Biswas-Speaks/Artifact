@@ -16,7 +16,7 @@ slug changes every notebook URL; old links do not redirect or reserve the old na
 The confirmation explains this. Notebook URL names are editable individually.
 Account usernames can be changed separately in Settings and do not affect URLs.
 
-Create a notebook and write in one of three tabs: **Rich (AFFiNE)** — a block
+Create a notebook (pick a template first) and write in one of three tabs: **Rich** — a block
 editor (headings, lists, to-dos, quotes, code, links); **Markdown** — the raw
 text; **Preview** — the rendered page. Changes autosave after a short pause.
 The last chosen editor is remembered per browser. A revision number prevents
@@ -88,6 +88,59 @@ Upstream references:
 - https://blocksuite.io/guide/quick-start
 - https://github.com/toeverything/AFFiNE
 
+## Page design, presenting and the mini note
+
+The page sits in the middle like a sheet of paper. The notebook list is a
+collapsible side panel, and one slim sticky toolbar holds Share, Comments,
+Style, Present, Pop out and More (fullscreen, focus mode, float above other
+apps, comment on selection, save, publish, delete). Shortcuts: `F` fullscreen,
+`Ctrl/Cmd+S` save, `Esc` leaves focus mode.
+
+**Page style** (`notebooks.page_style`, JSONB): width (narrow / normal / wide /
+full), page colour (presets or custom; the text colour is chosen automatically
+to reach WCAG AA contrast), paper (plain / lined / grid / dots), and a
+background image from the person's own image library with opacity 0–100 %,
+fit (cover / fit / tile) and blur 0–20 px. Owners and editors change it with
+`PATCH /api/notes/notebooks/:id/style`; viewers see it. The server validates
+with `shared/page-style.mjs` and always takes the image URL from the `images`
+table: a new image must belong to the caller (an editor may keep the image
+already on the notebook). It doesn't change the text revision. With "Use this
+style on the published page" (`publish`, default on), Publish copies it to
+`live_style` and the public page renders it as plain CSS (no scripts).
+
+**Templates:** Blank, Meeting notes, Project plan, Lesson plan, Journal, Weekly
+planner, Checklist (`shared/note-templates.mjs`), each with text and a page
+style, chosen in the New notebook dialog (`POST /api/notes/notebooks` with
+`template`). "Save as template" (Style panel) keeps the notebook's text and
+style in `notebook_templates` (private, up to 50 per person; someone else's
+background image is dropped). `GET/POST /api/notes/templates`,
+`DELETE /api/notes/templates/:id`. These routes are browser-only; API tokens
+can pass `template` when creating a notebook.
+
+**Present:** the notebook becomes 16:9 slides, split at every `---` line and
+before every heading of the top level used (H1, else H2); code fences never
+split (`shared/slides.mjs`). Big type, page style kept. Arrow keys, Page Up/Down
+(clickers), space and swipe move between slides; the presenter bar shows the
+slide count and a timer (click to pause). Drawing: pen (pressure-aware with a
+stylus), highlighter, laser pointer, eraser, 7 colours, undo (`Z`), clear (`C`).
+Drawings are kept per slide while presenting and are temporary unless "Save
+drawing to notebook" is used, which uploads a PNG to the image library and
+appends it as `![Drawing, slide N](url)`. Markdown images are https only.
+
+**Presenting in Teams, Meet or Zoom:** "Present in a new window" opens a clean
+popup ("Neronote – Presenting") to pick in the meeting app's share-window
+option; the in-app guide lists the steps for each app. Direct in-meeting apps
+(Zoom Apps, Meet add-ons, Teams apps) need store approval and are not built.
+
+**Mini note:** "Pop out" saves pending edits and moves the notebook into a small
+floating window that stays open while moving around the studio (mounted in
+`__root.tsx`). Drag it, resize it from the corner, release near a corner to dock
+it, minimise it. Editing follows the role (Markdown, autosave, revision
+checks). "Float above other apps" uses Document Picture-in-Picture (Chrome/Edge
+116+) so the note stays on top of other apps, including a Teams/Zoom call;
+other browsers keep the in-app window. While popped out, the main page shows
+"Bring it back" and reloads the note when the mini note closes.
+
 ## Code map
 
 - API: `server/routes/notes.js`.
@@ -95,6 +148,10 @@ Upstream references:
 - Namespace coordination: `server/services/subdomains.js`.
 - UI: `frontend/src/routes/notes.tsx`; rich editor `frontend/src/components/RichNotebookEditor.tsx`
   and `frontend/src/lib/affine.ts`; renderer `shared/markdown.mjs`.
+- Page design: `shared/page-style.mjs`, `shared/note-templates.mjs`, `shared/slides.mjs`,
+  `server/services/note-style.js`, `frontend/src/lib/note-style.ts`,
+  `frontend/src/components/notes/{StylePanel,TemplatePicker,PresentMode,DrawingLayer,ExternalWindow,MiniNote}.tsx`,
+  `frontend/src/lib/mini-note.ts`.
 - Username UI: `frontend/src/components/UsernameSettings.tsx`.
 - AI/API access: `docs/AI-INTEGRATION.md`.
 
@@ -104,5 +161,8 @@ Upstream references:
 Markdown public snapshots (including script escaping and CSP), private redirects,
 cross-user denial and the shared artifact/workspace namespace. The Rich editor's
 Markdown round trip, autosave, style isolation and dark mode were checked in
-headless Chromium. Wildcard DNS/TLS for workspace subdomains must be verified on
+headless Chromium. `test/page-style.test.js` covers style validation, contrast,
+CSS safety, templates, slide splitting and Markdown images; the e2e "page
+design" scenario covers role checks, own-images-only, templates and the
+published style. Wildcard DNS/TLS for workspace subdomains must be verified on
 the real domain.
