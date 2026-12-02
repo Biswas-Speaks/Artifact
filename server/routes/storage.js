@@ -5,6 +5,7 @@ const cloudinary = require('cloudinary').v2;
 const C = require('../config');
 const { q, transaction } = require('../db');
 const { withQuota, quotaError, imageUsage } = require('../services/storage-quota');
+const { limitError } = require('../services/limits');
 const {
   S3Client,
   PutObjectCommand,
@@ -64,7 +65,7 @@ router.post('/files/presign', requireDB, requireAuth, requireProvider(r2Configur
   const key = `${req.uid}/${crypto.randomUUID()}/${name}`;
   const record = await withQuota(req.uid, async (query, limits) => {
     const { rows: usage } = await query("SELECT COALESCE(SUM(size),0) AS total FROM files WHERE user_id=$1 AND status IN ('ready','pending')", [req.uid]);
-    if (Number(usage[0].total) + size > limits.fileMB * 1024 * 1024) throw quotaError('File storage limit reached');
+    if (Number(usage[0].total) + size > limits.fileMB * 1024 * 1024) throw limitError('fileMB', Math.ceil(Number(usage[0].total) / 1048576), limits.fileMB, 'File storage limit reached. Delete files, upgrade your plan or add a Storage Boost.');
     const { rows } = await query("INSERT INTO files (user_id,key,name,size,mime,confirmed,status) VALUES ($1,$2,$3,$4,$5,FALSE,'pending') RETURNING id", [req.uid, key, name, size, mime]);
     return rows[0];
   });
@@ -105,7 +106,7 @@ router.post('/files/:id/confirm', requireDB, requireAuth, requireUUID, requirePr
     if (!current[0]) throw quotaError('Upload expired; upload again');
     if (current[0].status === 'ready') return;
     const { rows: usage } = await query("SELECT COALESCE(SUM(size),0) AS total FROM files WHERE user_id=$1 AND id<>$2 AND status IN ('ready','pending')", [req.uid, fileRec.id]);
-    if (Number(usage[0].total) + realSize > limits.fileMB * 1024 * 1024) throw quotaError('Storage limit exceeded; delete this pending upload or retry after freeing space');
+    if (Number(usage[0].total) + realSize > limits.fileMB * 1024 * 1024) throw limitError('fileMB', Math.ceil(Number(usage[0].total) / 1048576), limits.fileMB, 'Storage limit exceeded; delete this pending upload or retry after freeing space');
     await query("UPDATE files SET confirmed=TRUE,status='ready',size=$1 WHERE id=$2", [realSize, fileRec.id]);
   });
   res.json({ ok: true, size: realSize });
@@ -173,7 +174,8 @@ router.post('/images', requireDB, requireAuth, requireProvider(cloudinaryConfigu
   const publicId = `biswa-artifacts/${req.uid}/${crypto.randomUUID()}`;
   const reservation = await withQuota(req.uid, async (query, limits) => {
     const usage = await imageUsage(query, req.uid);
-    if (usage.bytes + req.file.size > limits.imageMB * 1024 * 1024 || usage.count >= limits.images) throw quotaError('Image storage or count limit reached');
+    if (usage.count >= limits.images) throw limitError('images', usage.count, limits.images);
+    if (usage.bytes + req.file.size > limits.imageMB * 1024 * 1024) throw limitError('imageMB', Math.ceil(usage.bytes / 1048576), limits.imageMB);
     const { rows } = await query('INSERT INTO upload_reservations (user_id,public_id,bytes) VALUES ($1,$2,$3) RETURNING id', [req.uid, publicId, req.file.size]);
     return rows[0];
   });
@@ -187,7 +189,8 @@ router.post('/images', requireDB, requireAuth, requireProvider(cloudinaryConfigu
       const { rows: held } = await query('DELETE FROM upload_reservations WHERE id=$1 RETURNING id', [reservation.id]);
       if (!held[0]) throw quotaError('Upload reservation expired; retry');
       const usage = await imageUsage(query, req.uid);
-      if (usage.bytes + realBytes > limits.imageMB * 1024 * 1024 || usage.count >= limits.images) throw quotaError('Image storage or count limit exceeded');
+      if (usage.count >= limits.images) throw limitError('images', usage.count, limits.images);
+      if (usage.bytes + realBytes > limits.imageMB * 1024 * 1024) throw limitError('imageMB', Math.ceil(usage.bytes / 1048576), limits.imageMB);
       const { rows } = await query('INSERT INTO images (user_id,public_id,name,url,bytes) VALUES ($1,$2,$3,$4,$5) RETURNING id,name,url,bytes', [req.uid, publicId, baseName, result.secure_url, realBytes]);
       return rows[0];
     });

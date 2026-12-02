@@ -2,6 +2,7 @@
 const crypto = require('crypto');
 const { scopes, hashToken } = require('../services/api-tokens');
 const { getEntitlements } = require('../entitlements');
+const { limitError } = require('../services/limits');
 module.exports = function register(router, { q, transaction, requireDB, requireAuth, requireUUID, wrap }) {
   router.get('/tokens', requireDB, requireAuth, wrap(async (req, res) => {
     const { rows } = await q('SELECT id,name,scopes,client_id,created_at,expires_at,last_used_at,revoked_at FROM api_tokens WHERE user_id=$1 ORDER BY created_at DESC', [req.uid]);
@@ -16,7 +17,7 @@ module.exports = function register(router, { q, transaction, requireDB, requireA
       await query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [req.uid]);
       const { rows: count } = await query('SELECT COUNT(*)::int AS n FROM api_tokens WHERE user_id=$1 AND client_id IS NULL AND revoked_at IS NULL AND expires_at>now()', [req.uid]);
       const { limits } = await getEntitlements(req.uid, query);
-      if (count[0].n >= limits.apiTokens) throw Object.assign(new Error(`Your plan allows ${limits.apiTokens} active API token${limits.apiTokens === 1 ? '' : 's'}. Revoke one or upgrade.`), { status: 409 });
+      if (count[0].n >= limits.apiTokens) throw limitError('apiTokens', count[0].n, limits.apiTokens, `Your plan allows ${limits.apiTokens} active API token${limits.apiTokens === 1 ? '' : 's'}. Revoke one or upgrade.`);
       const { rows } = await query('INSERT INTO api_tokens (user_id,name,token_hash,scopes,expires_at) VALUES ($1,$2,$3,$4,$5) RETURNING id,name,scopes,expires_at', [req.uid, name.trim(), hashToken(token), [...new Set(requested)], new Date(Date.now() + expiresInDays * 86400000)]);
       return rows[0];
     });

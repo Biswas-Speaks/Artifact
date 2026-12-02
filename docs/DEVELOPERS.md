@@ -191,11 +191,36 @@ Rules:
 |---|---|
 | 400 | Invalid input |
 | 401 | Missing/expired/revoked token — reconnect |
-| 402 | Needs a paid plan or a higher limit |
+| 402 | Limit reached (`code: "LIMIT_REACHED"`, see below) or needs a paid plan |
 | 403 | Missing permission, or not the owner |
 | 404 | Not found, or not yours |
-| 409 | Revision conflict, name taken or quota reached |
-| 429 | Rate limited |
+| 409 | Revision conflict or name taken |
+| 413 | Artifact larger than the plan allows (also `LIMIT_REACHED`) |
+| 429 | Rate limited, or daily AI limit (`LIMIT_REACHED`) |
+
+### Limit reached
+
+Every plan limit answers with the same body, so apps and assistants can tell the
+user what happened and where to get more:
+
+```json
+{
+  "error": "Limit reached: you have used 2 of 2 artifacts on your plan. ...",
+  "code": "LIMIT_REACHED",
+  "limit": {
+    "key": "artifacts", "label": "artifacts", "used": 2, "max": 2, "unit": "",
+    "upgradeUrl": "https://biswa.io/pricing?limit=artifacts",
+    "addons": ["artifact_week", "artifact_pack"],
+    "manageUrl": "https://biswa.io/artifacts"
+  }
+}
+```
+
+Keys: `artifacts`, `published`, `diagrams`, `images`, `imageMB`, `fileMB`,
+`collaborators`, `notebooks`, `apiTokens`, `aiPerDay`, `artifactKB`. Through MCP
+the tool error text adds a note telling the assistant not to retry and to give
+the user the upgrade link. The web app opens its "Limit reached" dialog for any
+response with this code.
 
 ## Code map
 

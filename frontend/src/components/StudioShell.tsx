@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import {
-  ArrowLeft, Bot, Files, Image, KeyRound, Layers,
+  ArrowLeft, Bot, CreditCard, Files, Image, KeyRound, Layers,
   LogOut, NotebookPen, Pencil, Send, Settings, ShieldCheck, Workflow,
 } from 'lucide-react';
 import { BrandMark, UsageGauge } from '@/components/svg';
@@ -35,6 +35,7 @@ export const STUDIO_TABS = [
   { to: '/notes',     title: 'Notes',     heading: 'My notebooks', icon: NotebookPen, group: 'create'    },
   { to: '/diagrams',  title: 'Diagrams',  heading: 'Diagrams',     icon: Workflow,    group: 'create'    },
   { to: '/settings',  title: 'Settings',  heading: 'Settings',     icon: Settings,    group: 'account'   },
+  { to: '/billing',   title: 'Billing',   heading: 'Billing',      icon: CreditCard,  group: 'account'   },
   { to: '/secrets',   title: 'Secrets',   heading: 'Secret Keeper', icon: KeyRound,    group: 'account'   },
   { to: '/ai',        title: 'AI',        heading: 'AI Settings',  icon: Bot,         group: 'account'   },
   { to: '/admin',     title: 'Admin',     heading: 'Admin',        icon: ShieldCheck, group: 'admin'     },

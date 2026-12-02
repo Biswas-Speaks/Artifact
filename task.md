@@ -1,5 +1,44 @@
 # Biswa Artifacts — task log
 
+## ROADMAP — round 4 (approved 2026-12-02) — build one phase at a time
+
+Decisions (owner approved the plan; unanswered questions use the recommended option — change any here):
+- Expiry: only artifacts **above the free limit** are unpublished/archived; user picks which to keep, else most recently edited stay.
+- Renewal: **manual** renewal with email reminders (no auto-charge).
+- Notes editor name: **Neronote** (placeholder until owner confirms).
+- Profile: phone **optional**.
+- OpenRouter sign-in: **include**.  Help Center: **public**.
+- Add-on prices: starting values below, editable in Admin.
+- Tracker: raw IP kept **90 days**, then only country/city; creators see **totals only**.
+- Suggestions: coupons, account deletion/export, admin audit log, cookie notice = yes; GST invoices = only if GSTIN provided.
+- Production env: `.env.production` (mode 600, git-ignored). Razorpay + Turnstile keys still to be filled by owner.
+
+- [x] **Phase 1 — Limits, add-ons, billing** — done 2026-12-02
+  - [x] One `LIMIT_REACHED` error for every quota (`server/services/limits.js`): key, used, max, upgrade URL, suggested add-ons, free-up link. 402 (413 for size, 429 for daily AI). Both error handlers forward it.
+  - [x] Global "Limit reached" dialog (`components/billing/LimitReachedDialog.tsx`): animated custom SVG gauge, usage bar, one-click add-on, Upgrade plan, Free up space. A fetch interceptor (`lib/limits.ts`) opens it for any page.
+  - [x] Add-on catalog (`addons` table, seeded once from `C.DEFAULT_ADDONS`, admin-editable) and stacking `user_addons`. Limits = (plan or admin override) + active add-ons.
+  - [x] Seeded: Week Pass ₹10/7d, Artifact Pack ₹39, Publish Boost ₹29, Storage Boost ₹49, AI Pack ₹49, Diagram Pack ₹29, Team Seat ₹39, Plan Extension (+7 days, ¼ of plan price)
+  - [x] Payments typed (`kind` plan/addon, `meta` snapshot); webhook handles `payment.captured`, `payment.failed` (reason + method), `refund.processed` (full refund withdraws the add-on or plan). A failed attempt can still be paid later.
+  - [x] `/billing` page: plan, days left, active and past add-ons, buy add-ons, every transaction (cards on phone, table on desktop), payment recovery. Purchases fire `biswa:billing-changed`, so limits, auth and cached queries refresh without a reload.
+  - [x] Pricing: add-ons section, `?limit=` banner, shared checkout (`lib/checkout.ts`). Settings: "Billing & history"; "Renews" → "Ends" (manual renewal).
+  - [x] Admin → Billing tab: transactions with filters and net revenue, add-on editor (price/days/grants/on-sale), new add-on, gift add-on to a user.
+  - [x] MCP: limit errors tell the assistant not to retry and to share the upgrade link.
+  - Evidence: `npm run check` passed (45 unit tests, typecheck, build); `npm run test:e2e` **21/21** on a disposable PostgreSQL 16, including the new scenario covering the limit error, failed webhook, capture, replay (one activation), limit +1, refund, other users' isolation and the admin-only guard.
+  - Not done: screenshot pass. Headless Chromium on this host is missing `libatk-1.0` (needs `sudo npx playwright install-deps`).
+  - Owner action: in the Razorpay dashboard, enable webhook events payment.captured, payment.failed and refund.processed (see docs/DEPLOYMENT.md).
+  - ⚠ The dev `.env` DATABASE_URL points at the **production** Neon database. Never run e2e against it; use a disposable DB.
+- [ ] **Phase 2 — Expiry lifecycle** (next): 5-day grace, reminder emails (7/3/1 days, grace), unpublish day 5, archive day 15, admin recover until day 105, purge, ZIP export, daily job, Admin Archive screen
+- [ ] **Phase 3 — Waiting animations** + animated custom-SVG "not published / offline / archived / not found" pages
+- [ ] **Phase 4 — Profile:** details + profile picture
+- [ ] **Phase 5 — Pages:** About, Terms, Payment Terms, Contact, Shipping/Delivery; update Refund + Privacy
+- [ ] **Phase 6 — Admin visitor tracker** (IP, geo offline, device, referrer, bots; batched; CSV; creators see totals)
+- [ ] **Phase 7 — Secret Proxy** for HTML/CSS/JS projects + docs + editor info sheet + MCP
+- [ ] **Phase 8 — Notes:** rename to Neronote, share/collaborate with view/comment/edit roles
+- [ ] **Phase 9 — Help Center:** connect guides, connection checker, copy-ready system + MCP prompts, OpenRouter sign-in
+- [ ] **Phase 10 — PWA** + full mobile pass (360/390 px)
+- [ ] **Extras:** coupons, account deletion + data export, admin audit log, cookie notice
+
+
 ## STATUS — 2026-12-01 (final) — read this first
 
 **All requested code work is complete.** What is still unchecked needs the

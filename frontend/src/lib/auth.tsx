@@ -55,6 +55,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => { void refresh(); }, [refresh]);
+  // Plan/add-on purchases change what the signed-in user may do: reload them.
+  useEffect(() => {
+    const onChange = () => { void refresh(); };
+    window.addEventListener('biswa:billing-changed', onChange);
+    return () => window.removeEventListener('biswa:billing-changed', onChange);
+  }, [refresh]);
 
   const login = async (username: string, password: string) => {
     const { data, error } = await api<{ user: User }>('/api/auth/login', {

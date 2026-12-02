@@ -1,4 +1,5 @@
 'use strict';
+const { limitError } = require('../services/limits');
 const { q, transaction } = require('../db');
 const C = require('../config');
 const { encryptKey, decryptKey, keyLast4 } = require('../ai/encrypt');
@@ -35,7 +36,7 @@ async function reserveDailyGeneration(uid) {
     const { rows } = await query(
       `SELECT COUNT(*)::int AS n FROM ai_usage WHERE user_id=$1 AND created_at > now() - INTERVAL '24 hours'`, [uid]);
     if (rows[0].n >= limits.aiPerDay) {
-      return { ok: false, error: `Daily AI limit reached (${limits.aiPerDay} generations per 24 hours on your plan). Upgrade for more.` };
+      return { ok: false, used: rows[0].n, max: limits.aiPerDay, error: `Daily AI limit reached (${limits.aiPerDay} generations per 24 hours on your plan). Upgrade or add an AI Pack for more.` };
     }
     await query('INSERT INTO ai_usage (user_id) VALUES ($1)', [uid]);
     await query(`DELETE FROM ai_usage WHERE user_id=$1 AND created_at < now() - INTERVAL '2 days'`, [uid]);
@@ -405,7 +406,7 @@ router.post('/artifacts/:id/ai', requireDB, requireAuth, requireUUID, wrap(async
   const burst = checkBurst(req.uid);
   if (!burst.ok) return res.status(429).json({ error: burst.error });
   const daily = await reserveDailyGeneration(req.uid);
-  if (!daily.ok) return res.status(429).json({ error: daily.error, code: 'AI_DAILY_LIMIT' });
+  if (!daily.ok) throw limitError('aiPerDay', daily.used, daily.max, daily.error, 429);
 
   // Decrypt key — map DB column names (key_cipher/key_iv/key_tag) to what decryptKey expects
   let plainKey;

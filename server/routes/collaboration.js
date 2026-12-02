@@ -10,6 +10,7 @@
  */
 
 const { artifactAccess } = require('../services/artifact-access');
+const { limitError } = require('../services/limits');
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const isIdentifier = (v) => typeof v === 'string' && v.trim().length > 0 && v.length <= 254;
@@ -62,7 +63,7 @@ module.exports = function register(router, { q, transaction, requireDB, requireA
       if (!existing[0]) {
         const { limits } = await getEntitlements(req.uid, query);
         const { rows: count } = await query('SELECT COUNT(*)::int AS n FROM artifact_collaborators WHERE artifact_id=$1', [req.params.id]);
-        if (count[0].n >= limits.collaborators) throw fail(`Your plan allows ${limits.collaborators} collaborator${limits.collaborators === 1 ? '' : 's'} per artifact. Upgrade to invite more.`, 402);
+        if (count[0].n >= limits.collaborators) throw limitError('collaborators', count[0].n, limits.collaborators, `Your plan allows ${limits.collaborators} collaborator${limits.collaborators === 1 ? '' : 's'} per artifact. Upgrade or add a Team Seat to invite more.`);
       }
       const { rows } = await query(
         `INSERT INTO artifact_collaborators (artifact_id, user_id, role, invited_by) VALUES ($1,$2,$3,$4)

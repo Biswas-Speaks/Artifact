@@ -106,8 +106,11 @@ test('free plan: artifact quota, size rule and password sharing are enforced', a
     ids.push(r.body.id);
   }
   const over = await alice.post('/api/artifacts', { name: 'Too many', type: 'web' });
-  assert.equal(over.status, 400);
+  assert.equal(over.status, 402, 'limits answer 402 "limit reached"');
   assert.match(over.body.error, /limit/i);
+  assert.equal(over.body.code, 'LIMIT_REACHED');
+  assert.equal(over.body.limit.key, 'artifacts');
+  assert.equal(over.body.limit.max, max);
 
   const id = ids[0];
   const big = 'x'.repeat((usage.limits.artifactKB + 1) * 1024);
@@ -579,4 +582,65 @@ test('device sign-in: link + code, approval in the browser, token captured by po
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }).then(x => x.json());
   assert.deepEqual(r.result.tools.map(t => t.name).sort(), ['get_notebook', 'get_workspace', 'list_notebooks']);
   assert.equal((await alice.post('/api/oauth/device', { code: start.user_code, approve: true })).status, 404, 'used codes cannot be re-approved');
+});
+
+test('add-ons: limit error offers them; webhook failure, purchase, replay and refund are all recorded', async t => {
+  const catalog = await client().get('/api/subscriptions/addons');
+  const week = catalog.body.addons.find(a => a.id === 'artifact_week');
+  assert.equal(week.price, 1000, 'Artifact Week Pass is ₹10');
+  assert.equal(week.days, 7);
+
+  const erin = await signup('erin');
+  const max = (await erin.get('/api/usage')).body.artifacts.max;
+  for (let i = 0; i < max; i++) assert.equal((await erin.post('/api/artifacts', { name: `E${i}`, type: 'web' })).status, 200);
+  const over = await erin.post('/api/artifacts', { name: 'over', type: 'web' });
+  assert.equal(over.status, 402);
+  assert.ok(over.body.limit.addons.includes('artifact_week'));
+  assert.match(over.body.limit.upgradeUrl, /\/pricing\?limit=artifacts$/);
+
+  const secret = process.env.E2E_WEBHOOK_SECRET;
+  if (!secret) return t.skip('E2E_WEBHOOK_SECRET not set');
+  const hook = async event => {
+    const body = JSON.stringify(event);
+    const res = await fetch(BASE + '/api/subscriptions/webhook', {
+      method: 'POST', body,
+      headers: { 'content-type': 'application/json', 'x-razorpay-signature': crypto.createHmac('sha256', secret).update(body).digest('hex') },
+    });
+    assert.equal(res.status, 200, await res.text());
+  };
+  // The order row exactly as POST /create-order records it (Razorpay itself is not called in e2e).
+  const orderId = `order_e2e_${run}`, payId = `pay_e2e_${run}`;
+  await db.query(`INSERT INTO payments (user_id,kind,addon_id,item_name,meta,razorpay_order_id,amount,currency,status)
+    VALUES ($1,'addon','artifact_week','Artifact Week Pass',$2,$3,1000,'INR','created')`,
+    [erin.id, JSON.stringify({ kind: 'quota', days: 7, grants: { artifacts: 1, published: 1 } }), orderId]);
+
+  await hook({ event: 'payment.failed', payload: { payment: { entity: { id: `fail_${run}`, order_id: orderId, method: 'card', error_description: 'Card declined' } } } });
+  let bill = (await erin.get('/api/subscriptions/billing')).body;
+  assert.equal(bill.transactions[0].status, 'failed');
+  assert.equal(bill.transactions[0].failure_reason, 'Card declined');
+
+  const captured = { id: payId, order_id: orderId, status: 'captured', amount: 1000, currency: 'INR', amount_refunded: 0, method: 'upi' };
+  await hook({ event: 'payment.captured', payload: { payment: { entity: captured } } });
+  await hook({ event: 'payment.captured', payload: { payment: { entity: captured } } }); // replay
+  const { rows } = await db.query('SELECT COUNT(*)::int AS n FROM user_addons WHERE user_id=$1', [erin.id]);
+  assert.equal(rows[0].n, 1, 'one activation per order');
+
+  const usage = (await erin.get('/api/usage')).body;
+  assert.equal(usage.artifacts.max, max + 1, 'limit rises right away');
+  assert.equal((await erin.post('/api/artifacts', { name: 'extra', type: 'web' })).status, 200);
+  bill = (await erin.get('/api/subscriptions/billing')).body;
+  assert.equal(bill.transactions[0].status, 'paid');
+  assert.equal(bill.transactions[0].method, 'upi');
+  assert.equal(bill.addons.filter(a => a.current).length, 1);
+  assert.equal(bill.plan.id, 'free', 'an add-on does not change the plan');
+
+  await hook({ event: 'refund.processed', payload: { payment: { entity: { ...captured, amount_refunded: 1000 } }, refund: { entity: { payment_id: payId, amount: 1000 } } } });
+  bill = (await erin.get('/api/subscriptions/billing')).body;
+  assert.equal(bill.transactions[0].status, 'refunded');
+  assert.equal(bill.addons.filter(a => a.current).length, 0, 'refund withdraws the add-on');
+  assert.equal((await erin.get('/api/usage')).body.artifacts.max, max);
+
+  // Other users cannot see Erin's billing; non-admins cannot reach admin billing.
+  assert.equal((await bob.get('/api/subscriptions/billing')).body.transactions.some(x => x.order_id === orderId), false);
+  assert.equal((await erin.get('/api/subscriptions/admin/payments')).status, 403);
 });

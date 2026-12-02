@@ -34,7 +34,20 @@ const OVERRIDE_COLUMN = Object.freeze({
 const USER_COLUMNS = `id,plan_id,subscription_expires,max_artifacts,max_published,max_diagrams,
   max_images,max_storage_mb,max_file_mb,watermark_exempt`;
 
-function resolveEntitlements(user, subscription, now = new Date()) {
+/** Sum the quota grants of add-ons that are active at `now`. */
+function addonBonus(addons = [], now = new Date()) {
+  const bonus = {};
+  for (const a of addons) {
+    if (a.status !== 'active' || new Date(a.expires_at) <= now || new Date(a.starts_at || 0) > now) continue;
+    for (const key of C.ADDON_GRANT_KEYS) {
+      const n = Number(a.grants?.[key]);
+      if (Number.isFinite(n) && n > 0) bonus[key] = (bonus[key] || 0) + n;
+    }
+  }
+  return bonus;
+}
+
+function resolveEntitlements(user, subscription, now = new Date(), addons = []) {
   const subscriptionValid = !!subscription && subscription.status === 'active' &&
     new Date(subscription.current_period_end) > now;
   const legacyValid = !subscription && !!user.subscription_expires && new Date(user.subscription_expires) > now;
@@ -43,11 +56,13 @@ function resolveEntitlements(user, subscription, now = new Date()) {
   const active = plan.id !== 'free' && (subscriptionValid || legacyValid);
   const free = C.PLAN_BY_ID.free;
 
+  // Add-ons stack on top of the plan (or on top of an admin override).
+  const bonus = addonBonus(addons, now);
   const limits = {};
   for (const key of C.QUOTA_KEYS) {
     const override = user[OVERRIDE_COLUMN[key]];
     const planValue = active ? Math.max(plan[key], free[key]) : free[key];
-    limits[key] = override ?? planValue;
+    limits[key] = (override ?? planValue) + (bonus[key] || 0);
   }
   // A user cannot publish more artifacts than they can own.
   limits.published = Math.min(limits.published, limits.artifacts);
@@ -57,6 +72,7 @@ function resolveEntitlements(user, subscription, now = new Date()) {
     passwordSharing: active ? plan.passwordSharing : free.passwordSharing,
     expiresAt: active ? (subscription?.current_period_end || user.subscription_expires || null) : null,
     limits,
+    bonus,
   };
 }
 
@@ -66,7 +82,10 @@ async function getEntitlements(uid, query = q) {
   const { rows: subs } = await query(
     `SELECT plan_id,status,current_period_end FROM subscriptions
      WHERE user_id=$1 ORDER BY created_at DESC LIMIT 1`, [uid]);
-  return { ...resolveEntitlements(rows[0], subs[0]), user: rows[0] };
+  const { rows: addons } = await query(
+    `SELECT id,addon_id,name,grants,status,starts_at,expires_at FROM user_addons
+     WHERE user_id=$1 AND status='active' AND expires_at > now() ORDER BY expires_at`, [uid]);
+  return { ...resolveEntitlements(rows[0], subs[0], new Date(), addons), addons, user: rows[0] };
 }
 
 async function getWatermark(uid) {
@@ -79,4 +98,4 @@ async function getWatermark(uid) {
   };
 }
 
-module.exports = { resolveEntitlements, getEntitlements, getWatermark, OVERRIDE_COLUMN };
+module.exports = { addonBonus, resolveEntitlements, getEntitlements, getWatermark, OVERRIDE_COLUMN };

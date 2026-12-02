@@ -220,6 +220,26 @@ const QUOTA_KEYS = Object.freeze([
 
 const PLANS = Object.freeze([FREE_PLAN, ...PAID_PLANS].map(plan => Object.freeze(plan)));
 
+// ── Add-ons (default catalog; admin can edit prices/state in the addons table) ──
+// grants: quota increments while active. kind 'extension' adds days to the
+// current paid plan instead (price = ¼ of that plan, computed at checkout).
+const DEFAULT_ADDONS = Object.freeze([
+  { id: 'artifact_week',  name: 'Artifact Week Pass', description: '1 extra artifact you can publish, for 7 days.',            price: 1000, days: 7,  kind: 'quota', grants: { artifacts: 1, published: 1 } },
+  { id: 'artifact_pack',  name: 'Artifact Pack',      description: '5 extra artifacts you can publish, for 30 days.',          price: 3900, days: 30, kind: 'quota', grants: { artifacts: 5, published: 5 } },
+  { id: 'publish_boost',  name: 'Publish Boost',      description: '3 more published sites at once, for 30 days.',             price: 2900, days: 30, kind: 'quota', grants: { published: 3 } },
+  { id: 'storage_boost',  name: 'Storage Boost',      description: '+1 GB for images and +1 GB for files, plus 200 images, for 30 days.', price: 4900, days: 30, kind: 'quota', grants: { imageMB: 1024, fileMB: 1024, images: 200 } },
+  { id: 'ai_pack',        name: 'AI Pack',            description: '+100 AI generations per day, for 30 days.',                price: 4900, days: 30, kind: 'quota', grants: { aiPerDay: 100 } },
+  { id: 'diagram_pack',   name: 'Diagram Pack',       description: '10 extra diagrams, for 30 days.',                          price: 2900, days: 30, kind: 'quota', grants: { diagrams: 10 } },
+  { id: 'team_seat',      name: 'Team Seat',          description: '3 more collaborators per artifact, for 30 days.',          price: 3900, days: 30, kind: 'quota', grants: { collaborators: 3 } },
+  { id: 'plan_extension', name: 'Plan Extension',     description: 'Adds 7 days to your current paid plan.',                   price: 0,    days: 7,  kind: 'extension', grants: {} },
+]);
+/** Quota keys an add-on may raise. */
+const ADDON_GRANT_KEYS = Object.freeze(['artifacts', 'published', 'diagrams', 'images', 'imageMB', 'fileMB', 'collaborators', 'notebooks', 'apiTokens', 'aiPerDay']);
+/** Price of the Plan Extension add-on for a given plan, in paise (¼ of the monthly price). */
+C.extensionPrice = plan => Math.max(100, Math.round(plan.price / 4 / 100) * 100);
+C.DEFAULT_ADDONS = DEFAULT_ADDONS;
+C.ADDON_GRANT_KEYS = ADDON_GRANT_KEYS;
+
 C.QUOTA_KEYS = QUOTA_KEYS;
 C.PLANS = PLANS;
 C.PLAN_BY_ID = Object.fromEntries(PLANS.map(p => [p.id, p]));

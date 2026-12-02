@@ -5,6 +5,8 @@ import { Check, Loader2, Sparkles, X } from "lucide-react";
 import { PlanGlyph } from "@/components/svg";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth";
+import { rupees, startCheckout } from "@/lib/checkout";
+import { useAddons } from "@/components/billing/useAddons";
 
 export const Route = createFileRoute("/pricing")({ component: PricingPage });
 
@@ -77,69 +79,27 @@ function PricingPage() {
     }
   }, [user]);
 
+  const [notice, setNotice] = useState("");
+  const addons = useAddons();
+  const limitKey = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("limit") : null;
+  const reloadCurrent = () => { if (user) void apiFetch<CurrentSub>("/api/subscriptions/current").then(setCurrent).catch(() => {}); };
+
+  const buy = async (item: { planId: string } | { addonId: string }, key: string) => {
+    if (!user) { void navigate({ to: "/login" }); return; }
+    setProcessing(key); setError(""); setNotice("");
+    try {
+      const done = await startCheckout(item, { name: user.full_name || "", email: user.email || "" });
+      if (done) { setNotice(`${done.itemName} is active. Your new limits apply right away.`); reloadCurrent(); }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Payment failed. Please try again.");
+    } finally { setProcessing(null); }
+  };
+
   const handleSubscribe = async (planId: string) => {
     if (planId === "free") return;
-    if (!user) { void navigate({ to: "/login" }); return; }
     if (current?.active && current.planId !== planId &&
-        !window.confirm("Your current plan ends as soon as the new one is activated, and unused days are not carried over. Continue?")) return;
-    setProcessing(planId); setError("");
-    try {
-      const res = await apiFetch<{ orderId: string; keyId: string; amount: number; planName: string; error?: string }>(
-        "/api/subscriptions/create-order",
-        { method: "POST", body: JSON.stringify({ planId }) }
-      );
-      if (res.error) { setError(res.error); setProcessing(null); return; }
-
-      // Load Razorpay checkout
-      const script = document.createElement("script");
-      script.src = "https://checkout.razorpay.com/v1/checkout.js";
-      script.onload = () => {
-        const rzp = new (window as any).Razorpay({
-          key: res.keyId,
-          amount: res.amount,
-          currency: "INR",
-          name: "Biswa Artifacts",
-          description: res.planName + " subscription",
-          order_id: res.orderId,
-          handler: async (response: any) => {
-            try {
-              const vr = await apiFetch<{ ok: boolean; error?: string }>(
-                "/api/subscriptions/verify-payment",
-                {
-                  method: "POST",
-                  body: JSON.stringify({
-                    razorpay_order_id: response.razorpay_order_id,
-                    razorpay_payment_id: response.razorpay_payment_id,
-                    razorpay_signature: response.razorpay_signature,
-                    planId,
-                  }),
-                }
-              );
-              if (vr.error) { setError(vr.error); setProcessing(null); return; }
-              setProcessing(null);
-              alert("Subscription activated! Thank you.");
-              void navigate({ to: "/settings" });
-            } catch {
-              setError("Payment verification failed. Please contact support.");
-              setProcessing(null);
-            }
-          },
-          modal: { ondismiss: () => setProcessing(null) },
-          prefill: {
-            name: user?.full_name || "",
-            email: user?.email || "",
-          },
-          theme: { color: "#6755f6" },
-        });
-        rzp.on("payment.failed", () => { setError("Payment failed. Please try again."); setProcessing(null); });
-        rzp.open();
-      };
-      script.onerror = () => { setError("Failed to load payment gateway. Please try again."); setProcessing(null); };
-      document.body.appendChild(script);
-    } catch {
-      setError("Failed to start payment. Please try again.");
-      setProcessing(null);
-    }
+        !window.confirm("Your current plan ends as soon as the new one is activated, and unused days are not carried over. Tip: to keep your plan and just get more, buy an add-on instead. Continue?")) return;
+    await buy({ planId }, planId);
   };
 
   return (
@@ -164,6 +124,17 @@ function PricingPage() {
           </div>
         )}
 
+        {notice && (
+          <div role="status" className="mx-auto mt-6 max-w-md rounded-lg border border-accent/30 bg-accent/10 px-4 py-3 text-center text-sm text-accent">
+            {notice}
+          </div>
+        )}
+        {limitKey && (
+          <p className="mx-auto mt-6 max-w-xl rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-center text-sm">
+            You reached a limit on your plan. Pick a bigger plan, or grab a quick add-on below to keep your current plan.
+          </p>
+        )}
+
         {/* Current plan badge */}
         {current?.active && (
           <div className="mt-6 text-center">
@@ -174,7 +145,7 @@ function PricingPage() {
           </div>
         )}
 
-        {user && <PaymentRecovery onRecovered={() => { void apiFetch<CurrentSub>('/api/subscriptions/current').then(setCurrent); }} />}
+        {user && <PaymentRecovery onRecovered={reloadCurrent} />}
         {/* Plans grid */}
         <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {plans.map((plan, tier) => {
@@ -243,12 +214,38 @@ function PricingPage() {
           })}
         </div>
 
+        {addons.length > 0 && (
+          <section id="addons" className="mt-16" aria-labelledby="addons-title">
+            <h2 id="addons-title" className="text-center font-display text-3xl font-semibold">Add-ons</h2>
+            <p className="mt-2 text-center text-sm text-muted-foreground">Need a little more? Add-ons stack on any plan, including Free, and end on their own.</p>
+            <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {addons.map(a => {
+                const isExt = a.kind === "extension";
+                const disabled = processing !== null || (isExt && !current?.active);
+                return (
+                  <div key={a.id} className={`flex flex-col rounded-2xl border p-5 ${a.id === "artifact_week" ? "border-accent bg-accent/5" : "border-border bg-card"}`}>
+                    <h3 className="font-display text-lg font-semibold">{a.name}</h3>
+                    <p className="mt-1 flex-1 text-sm text-muted-foreground">{a.description}</p>
+                    <p className="mt-3 font-display text-2xl font-bold">{isExt ? a.priceDisplay : rupees(a.price)}
+                      {!isExt && <span className="text-sm font-normal text-muted-foreground"> / {a.days} days</span>}</p>
+                    <Button className="mt-4 w-full" variant="outline" disabled={disabled} onClick={() => void buy({ addonId: a.id }, a.id)}
+                      title={isExt && !current?.active ? "Needs an active paid plan" : undefined}>
+                      {processing === a.id ? <Loader2 size={14} className="animate-spin" /> : null}
+                      {isExt && !current?.active ? "Needs a paid plan" : "Add"}
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
         <PlanComparison plans={plans} currentId={current?.active ? current.planId : 'free'} />
 
         {/* Feature comparison note */}
         <p className="mt-10 text-center text-xs text-muted-foreground">
           Paid plans are one-time purchases for 30 days and do not renew automatically.
-          Buying a new plan replaces your current plan immediately. Your content is kept when a plan ends;
+          Buying a new plan replaces your current plan immediately; add-ons stack on top and keep your plan. Your content is kept when a plan ends;
           you just can’t create or publish beyond the free limits.
         </p>
       </div>

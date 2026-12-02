@@ -26,6 +26,7 @@ const { q, isReady } = require('./db');
 const C = require('./config');
 const { userWrite } = require('./middleware/user-write');
 const { getEntitlements, getWatermark } = require('./entitlements');
+const { limitError } = require('./services/limits');
 const { normalizeDiagram } = require('./services/diagram-schema');
 const { requireAuth } = require('./middleware/auth');
 
@@ -82,7 +83,7 @@ router.post('/', userWrite(async (req, res, query) => {
   const { limits } = await getEntitlements(req.uid, query);
   const { rows: countRows } = await query('SELECT COUNT(*)::int AS count FROM diagrams WHERE user_id=$1', [req.uid]);
   if (countRows[0].count >= limits.diagrams) {
-    throw fail(`Diagram limit reached (${limits.diagrams} on your plan). Upgrade to create more.`, 402);
+    throw limitError('diagrams', countRows[0].count, limits.diagrams);
   }
   const title = cleanTitle(req.body?.title, 'Untitled diagram');
   const data = normalizeDiagram(req.body?.data);

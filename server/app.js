@@ -129,7 +129,9 @@ app.use((err, req, res, _next) => {
   // Expected client errors (validation, quota, permissions) are not logged as failures.
   if (status >= 500) console.error('[server] unhandled error:', err.stack || err.message || err);
   if (res.headersSent) return;
-  res.status(status).json({ error: status < 500 ? err.message : 'An unexpected server error occurred. Please try again.' });
+  res.status(status).json(status < 500
+    ? { error: err.message, ...require('./services/limits').errorExtras(err) }
+    : { error: 'An unexpected server error occurred. Please try again.' });
 });
 
 module.exports = app;

@@ -14,6 +14,7 @@ import { Route as AboutRouteImport } from './routes/about'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AiRouteImport } from './routes/ai'
 import { Route as ArtifactsRouteImport } from './routes/artifacts'
+import { Route as BillingRouteImport } from './routes/billing'
 import { Route as DevelopersRouteImport } from './routes/developers'
 import { Route as DeviceRouteImport } from './routes/device'
 import { Route as DiagramsRouteImport } from './routes/diagrams'
@@ -62,6 +63,11 @@ const AiRoute = AiRouteImport.update({
 const ArtifactsRoute = ArtifactsRouteImport.update({
   id: '/artifacts',
   path: '/artifacts',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BillingRoute = BillingRouteImport.update({
+  id: '/billing',
+  path: '/billing',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DevelopersRoute = DevelopersRouteImport.update({
@@ -191,6 +197,7 @@ export interface FileRoutesByFullPath {
   '/admin': typeof AdminRoute
   '/ai': typeof AiRoute
   '/artifacts': typeof ArtifactsRoute
+  '/billing': typeof BillingRoute
   '/developers': typeof DevelopersRoute
   '/device': typeof DeviceRoute
   '/diagrams': typeof DiagramsRoute
@@ -222,6 +229,7 @@ export interface FileRoutesByTo {
   '/admin': typeof AdminRoute
   '/ai': typeof AiRoute
   '/artifacts': typeof ArtifactsRoute
+  '/billing': typeof BillingRoute
   '/developers': typeof DevelopersRoute
   '/device': typeof DeviceRoute
   '/diagrams': typeof DiagramsRoute
@@ -254,6 +262,7 @@ export interface FileRoutesById {
   '/admin': typeof AdminRoute
   '/ai': typeof AiRoute
   '/artifacts': typeof ArtifactsRoute
+  '/billing': typeof BillingRoute
   '/developers': typeof DevelopersRoute
   '/device': typeof DeviceRoute
   '/diagrams': typeof DiagramsRoute
@@ -287,6 +296,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/ai'
     | '/artifacts'
+    | '/billing'
     | '/developers'
     | '/device'
     | '/diagrams'
@@ -318,6 +328,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/ai'
     | '/artifacts'
+    | '/billing'
     | '/developers'
     | '/device'
     | '/diagrams'
@@ -349,6 +360,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/ai'
     | '/artifacts'
+    | '/billing'
     | '/developers'
     | '/device'
     | '/diagrams'
@@ -381,6 +393,7 @@ export interface RootRouteChildren {
   AdminRoute: typeof AdminRoute
   AiRoute: typeof AiRoute
   ArtifactsRoute: typeof ArtifactsRoute
+  BillingRoute: typeof BillingRoute
   DevelopersRoute: typeof DevelopersRoute
   DeviceRoute: typeof DeviceRoute
   DiagramsRoute: typeof DiagramsRoute
@@ -442,6 +455,13 @@ declare module '@tanstack/react-router' {
       path: '/artifacts'
       fullPath: '/artifacts'
       preLoaderRoute: typeof ArtifactsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/billing': {
+      id: '/billing'
+      path: '/billing'
+      fullPath: '/billing'
+      preLoaderRoute: typeof BillingRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/developers': {
@@ -621,6 +641,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminRoute: AdminRoute,
   AiRoute: AiRoute,
   ArtifactsRoute: ArtifactsRoute,
+  BillingRoute: BillingRoute,
   DevelopersRoute: DevelopersRoute,
   DeviceRoute: DeviceRoute,
   DiagramsRoute: DiagramsRoute,

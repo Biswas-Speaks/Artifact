@@ -9,6 +9,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { Nav } from "../components/Nav";
 import { Footer } from "../components/Footer";
 import { AuthProvider } from "../lib/auth";
+import { LimitReachedDialog } from "../components/billing/LimitReachedDialog";
 
 function NotFoundComponent() {
   return (
@@ -75,6 +76,7 @@ function RootComponent() {
         <Outlet />
       </main>
       {!isEditor && <Footer />}
+      <LimitReachedDialog />
     </AuthProvider>
   );
 }

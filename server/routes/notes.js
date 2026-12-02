@@ -4,6 +4,7 @@ const C = require('../config');
 const { claimSubdomain } = require('../services/subdomains');
 const { validateSubdomain } = require('../names');
 const { getEntitlements } = require('../entitlements');
+const { limitError } = require('../services/limits');
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const noteSlug = value => typeof value === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value) && value.length <= 80;
 const colors = ['blue', 'red', 'green', 'silver', 'amber', 'violet', 'golden', 'coral'];
@@ -62,7 +63,7 @@ module.exports = function register(router, { q, transaction, requireDB, requireA
       const ws = await workspace(req.uid, query);
       const count = await query('SELECT COUNT(*)::int AS n FROM notebooks WHERE workspace_id=$1', [ws.id]);
       const { limits } = await getEntitlements(req.uid, query);
-      if (count.rows[0].n >= limits.notebooks) throw fail(`Notebook limit reached (${limits.notebooks} on your plan)`, 409);
+      if (count.rows[0].n >= limits.notebooks) throw limitError('notebooks', count.rows[0].n, limits.notebooks);
       const { rows } = await query('INSERT INTO notebooks (workspace_id,title,slug) VALUES ($1,$2,$3) RETURNING *', [ws.id, title.trim(), slug]);
       return { ...rows[0], url: notebookUrl(ws.slug, slug) };
     });

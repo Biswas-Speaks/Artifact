@@ -136,9 +136,12 @@ function SettingsPage() {
               <CreditCard size={18} className="text-accent" />
               <h2 className="font-display text-xl font-semibold">Subscription</h2>
             </div>
-            <Button size="sm" onClick={() => void navigate({ to: "/pricing" })}>
-              {sub?.active ? "Change plan" : "View plans"}
-            </Button>
+            <div className="flex gap-2">
+              <Button size="sm" variant="outline" onClick={() => void navigate({ to: "/billing" })}>Billing & history</Button>
+              <Button size="sm" onClick={() => void navigate({ to: "/pricing" })}>
+                {sub?.active ? "Change plan" : "View plans"}
+              </Button>
+            </div>
           </div>
 
           {subLoading ? (
@@ -154,7 +157,7 @@ function SettingsPage() {
                 </span>
                 {sub.active && sub.expiresAt && (
                   <span className="text-sm text-muted-foreground">
-                    Renews: {new Date(sub.expiresAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
+                    Ends: {new Date(sub.expiresAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
                   </span>
                 )}
                 {!sub.active && (

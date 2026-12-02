@@ -27,6 +27,7 @@ const rateLimit  = require('express-rate-limit');
 
 const { q, isReady, transaction } = require('./db');
 const C                          = require('./config');
+const { limitError, errorExtras } = require('./services/limits');
 const { getEntitlements } = require('./entitlements');
 const { artifactAccess } = require('./services/artifact-access');
 const { userWrite } = require('./middleware/user-write');
@@ -342,7 +343,7 @@ router.post('/artifacts', requireDB, requireAuth, userWrite(async (req, res, q, 
   const { limits } = await getEntitlements(req.uid, q);
   const maxArtifacts = limits.artifacts;
   const { rows: cnt } = await q('SELECT COUNT(*) AS n FROM artifacts WHERE user_id=$1', [req.uid]);
-  if (Number(cnt[0].n) >= maxArtifacts) return badRequest(res, `Artifact limit reached (max ${maxArtifacts})`);
+  if (Number(cnt[0].n) >= maxArtifacts) throw limitError('artifacts', Number(cnt[0].n), maxArtifacts);
 
   const template = TPL[type]();
   const hash = draftHash(template.pages, template.css, template.js);
@@ -379,7 +380,7 @@ router.put('/artifacts/:id', requireDB, requireAuth, requireUUID, wrap(async (re
   // Plan rule: maximum artifact size (owner's plan applies, also for editors).
   const totalBytes = pages.reduce((s, p) => s + Buffer.byteLength(p.h), 0) + Buffer.byteLength(next.css) + Buffer.byteLength(next.js);
   const { limits } = await getEntitlements(current[0].user_id);
-  if (totalBytes > limits.artifactKB * 1024) return badRequest(res, `Artifact too large (${Math.ceil(totalBytes / 1024)} KB; this plan allows ${limits.artifactKB} KB)`, 413);
+  if (totalBytes > limits.artifactKB * 1024) throw limitError('artifactKB', Math.ceil(totalBytes / 1024), limits.artifactKB, `Artifact too large (${Math.ceil(totalBytes / 1024)} KB; this plan allows ${limits.artifactKB} KB). Make it smaller or upgrade your plan.`, 413);
 
   const cleanPages = pages.map(p => ({ n: p.n, h: p.h }));
   const hash = draftHash(cleanPages, next.css, next.js);
@@ -411,7 +412,8 @@ router.post('/artifacts/:id/publish', requireDB, requireAuth, requireVerified, p
   const entitlement = await getEntitlements(req.uid, q);
   if (cur[0].status !== 'published' && cur[0].review_status !== 'pending') {
     const maxPublished = entitlement.limits.published;
-    if (await countPublished(q, req.uid) >= maxPublished) return badRequest(res, `Published artifact limit reached (max ${maxPublished}). Unpublish one or upgrade your plan.`, 409);
+    const publishedNow = await countPublished(q, req.uid);
+    if (publishedNow >= maxPublished) throw limitError('published', publishedNow, maxPublished, `Published site limit reached (${publishedNow} of ${maxPublished}). Unpublish one, upgrade your plan or add a Publish Boost.`);
   }
 
   let pwHash = null;
@@ -935,7 +937,7 @@ router.use((_req, res) => badRequest(res, 'API endpoint not found', 404));
 router.use((err, _req, res, _next) => {
   if (err.code === '23505') return badRequest(res, 'That name is already in use', 409);
   if (err.code === 'LIMIT_FILE_SIZE') return badRequest(res, `Image too large (max ${C.MAX_IMAGE_BYTES / (1024 * 1024)} MB)`);
-  if (err.status >= 400 && err.status < 500) return badRequest(res, err.message, err.status);
+  if (err.status >= 400 && err.status < 500) return res.status(err.status).json({ error: err.message, ...errorExtras(err) });
   console.error('[api] unhandled error:', err);
   badRequest(res, 'An unexpected error occurred', 500);
 });

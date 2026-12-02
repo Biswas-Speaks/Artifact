@@ -19,7 +19,9 @@ deploy of this build (2026-12 hardening release).
 - `JWT_SECRET` ≥ 32 characters in production (startup refuses shorter).
   Rotating it signs everyone out — that is acceptable, losing it is not harmful.
 - `RAZORPAY_WEBHOOK_SECRET` (or legacy `WEBHOOK_SECRET`) must match the Razorpay
-  dashboard webhook secret.
+  dashboard webhook secret. Webhook URL: `https://<domain>/api/subscriptions/webhook`.
+  Enable the events **payment.captured**, **payment.failed** and
+  **refund.processed** (failed attempts and refunds then show in Billing).
 - Optional: `OAUTH_CLIENTS` (see `docs/AI-INTEGRATION.md`), Turnstile keys (both or
   neither), R2 and Cloudinary credentials (storage returns 503 until set).
 

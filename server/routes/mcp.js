@@ -17,6 +17,7 @@
  * never queries user data directly.
  */
 
+const { assistantNote } = require('../services/limits');
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const C = require('../config');
@@ -81,7 +82,7 @@ async function callTool(app, auth, name, args = {}) {
   });
   const payload = response.body ?? { message: response.text.slice(0, 2000) };
   const isError = response.status >= 400;
-  const text = isError ? `Error ${response.status}: ${payload.error || JSON.stringify(payload)}` : JSON.stringify(payload);
+  const text = isError ? `Error ${response.status}: ${payload.error || JSON.stringify(payload)}${assistantNote(payload)}` : JSON.stringify(payload);
   return {
     isError,
     content: [{ type: 'text', text }],

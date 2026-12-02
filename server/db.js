@@ -293,6 +293,48 @@ async function init() {
   `);
   await q(`CREATE INDEX IF NOT EXISTS payments_user_id_idx ON payments(user_id, created_at DESC)`);
 
+  // ── Billing: typed payments, add-on catalog, stacked user add-ons ─────────
+  for (const sql of [
+    `ALTER TABLE payments ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'plan'`,  // plan | addon
+    `ALTER TABLE payments ADD COLUMN IF NOT EXISTS addon_id TEXT`,
+    `ALTER TABLE payments ADD COLUMN IF NOT EXISTS item_name TEXT`,
+    `ALTER TABLE payments ADD COLUMN IF NOT EXISTS method TEXT`,
+    `ALTER TABLE payments ADD COLUMN IF NOT EXISTS failure_reason TEXT`,
+    `ALTER TABLE payments ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ`,
+    `ALTER TABLE payments ADD COLUMN IF NOT EXISTS refunded_at TIMESTAMPTZ`,
+    `ALTER TABLE payments ADD COLUMN IF NOT EXISTS refund_amount INTEGER NOT NULL DEFAULT 0`,
+    `ALTER TABLE payments ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now()`,
+    `ALTER TABLE payments ADD COLUMN IF NOT EXISTS meta JSONB NOT NULL DEFAULT '{}'::jsonb`,  // add-on snapshot at order time
+    `ALTER TABLE payments ALTER COLUMN plan_id DROP NOT NULL`,
+  ]) await q(sql);
+  await q(`CREATE UNIQUE INDEX IF NOT EXISTS payments_order_idx ON payments(razorpay_order_id) WHERE razorpay_order_id IS NOT NULL`);
+  await q(`CREATE TABLE IF NOT EXISTS addons (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+    price INTEGER NOT NULL CHECK (price >= 0), duration_days INTEGER NOT NULL CHECK (duration_days > 0),
+    kind TEXT NOT NULL DEFAULT 'quota', grants JSONB NOT NULL DEFAULT '{}'::jsonb,
+    active BOOLEAN NOT NULL DEFAULT TRUE, sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`);
+  // Seed defaults once; admin edits are never overwritten.
+  const C = require('./config');
+  for (const [i, a] of C.DEFAULT_ADDONS.entries()) {
+    await q(`INSERT INTO addons (id,name,description,price,duration_days,kind,grants,sort_order)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (id) DO NOTHING`,
+      [a.id, a.name, a.description, a.price, a.days, a.kind, JSON.stringify(a.grants), i]);
+  }
+  await q(`CREATE TABLE IF NOT EXISTS user_addons (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    addon_id TEXT NOT NULL, name TEXT NOT NULL, grants JSONB NOT NULL DEFAULT '{}'::jsonb,
+    payment_id UUID REFERENCES payments(id) ON DELETE SET NULL,
+    status TEXT NOT NULL DEFAULT 'active',  -- active | refunded | revoked
+    starts_at TIMESTAMPTZ NOT NULL DEFAULT now(), expires_at TIMESTAMPTZ NOT NULL,
+    granted_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`);
+  await q(`CREATE INDEX IF NOT EXISTS user_addons_user_idx ON user_addons(user_id, expires_at DESC)`);
+  await q(`CREATE UNIQUE INDEX IF NOT EXISTS user_addons_payment_idx ON user_addons(payment_id) WHERE payment_id IS NOT NULL`);
+
   // ── Watermark settings (admin-configurable) ────────────────────────────
   await q(`
     CREATE TABLE IF NOT EXISTS watermark_settings (
