@@ -28,7 +28,7 @@ function Feature({ eyebrow, title, text, points, cta, to, art, reverse }: {
   );
 }
 
-/** Artifacts, Notes, Diagrams — each with its own illustration. */
+/** Artifacts, Neronote, Diagrams — each with its own illustration. */
 export function FeatureSections() {
   return (
     <section id="features" className="mx-auto max-w-6xl scroll-mt-24 space-y-24 px-6 py-20">
@@ -37,10 +37,10 @@ export function FeatureSections() {
         points={['Multi-page sites with autosave and version history', 'Your own address like launch.biswa.io', 'Password-protected sharing on paid plans']}
         cta="Create an artifact" to="/artifacts"
         art={<div className="group relative aspect-[16/10]"><ArtifactThumb id="home-feature-artifact" name="Launch page" status="published" /></div>} />
-      <Feature reverse eyebrow="NOTES" title="Notes you can write — and publish"
-        text="A rich AFFiNE block editor or plain Markdown, saved as you type. Keep notebooks private, or publish a clean page at your workspace address."
-        points={['Rich editor and Markdown with live preview', 'Private by default, publish when ready', 'Your own workspace URL for public notes']}
-        cta="Open notes" to="/notes"
+      <Feature reverse eyebrow="NERONOTE" title="Notes you write together, then publish"
+        text="Neronote gives you a rich block editor or plain Markdown, saved as you type. Share a notebook to view, comment or edit, and publish a clean page at your workspace address."
+        points={['Rich editor and Markdown with live preview', 'Share with view, comment or edit access', 'Private by default, publish when ready']}
+        cta="Open Neronote" to="/notes"
         art={<div className="text-foreground"><EmptyState scene="notes" title="Launch checklist">Write, check off, share.</EmptyState></div>} />
       <Feature eyebrow="DIAGRAMS" title="Clear diagrams, ready to share"
         text="Flowcharts, architectures and networks with 30 custom icons. Export a print-ready PDF or share a read-only link anyone can open."

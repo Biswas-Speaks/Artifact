@@ -961,6 +961,7 @@ router.post('/report', requireDB, reportLimiter, wrap(async (req, res) => {
 }));
 
 require('./routes/notes')(router, { q, transaction, requireDB, requireAuth, requireUUID, requireVerified, wrap });
+require('./routes/notebook-sharing')(router, { q, transaction, requireDB, requireAuth, requireUUID, wrap });
 require('./routes/lifecycle')(router, { q, transaction, requireDB, requireAuth, requireAdmin, requireUUID, wrap });
 require('./routes/contact')(router, { q, requireDB, requireAuth, requireAdmin, requireUUID, wrap, sessionUser });
 require('./routes/visitors')(router, { q, requireDB, requireAuth, requireAdmin, requireUUID, wrap });

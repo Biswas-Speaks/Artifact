@@ -9,7 +9,7 @@ export const Route = createFileRoute('/oauth/authorize')({ component: Authorize 
 
 type ClientInfo = { id: string; name: string; dynamic: boolean; redirectHost: string };
 const GROUPS: { label: string; prefix: string }[] = [
-  { label: 'Artifacts', prefix: 'artifacts:' }, { label: 'Notes', prefix: 'notes:' }, { label: 'Diagrams', prefix: 'diagrams:' },
+  { label: 'Artifacts', prefix: 'artifacts:' }, { label: 'Neronote', prefix: 'notes:' }, { label: 'Diagrams', prefix: 'diagrams:' },
 ];
 
 /** OAuth consent screen: the signed-in user approves an app and picks its permissions. */

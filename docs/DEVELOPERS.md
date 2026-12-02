@@ -316,3 +316,34 @@ server of their choosing.
 API (signed in, owner): `GET/POST /api/artifacts/:id/proxies`,
 `PATCH/DELETE /api/proxies/:id`, `POST /api/proxies/:id/test`
 (`{ method, path, body }` → `{ ok, status, ms, body }`).
+
+## Neronote sharing
+
+Notes is now called **Neronote** in the interface (URLs and `/api/notes/*`
+paths are unchanged, so old links and connectors keep working).
+
+The owner of a notebook can share it with other Biswa Artifacts accounts:
+
+| Role | Can |
+|---|---|
+| Can view | read the notebook and its comments |
+| Can comment | + add comments (optionally quoting a passage) and replies, resolve own threads |
+| Can edit | + change the title and text, resolve any thread |
+| Owner | + invite, change roles, remove people, publish, change the URL, delete |
+
+- People per notebook follow the plan's collaborator limit (Team Seat adds 3).
+- Anyone who isn't a member gets 404, so a notebook's existence isn't revealed.
+- Saves use revisions: a stale save gets 409. Open copies check
+  `GET /api/notes/notebooks/:id/head` every 15 s and refresh themselves when
+  they have no unsaved edits.
+- Members can leave; the owner can remove anyone. Deleting a notebook deletes
+  its members and comments.
+
+API (signed in): `GET /api/notes/shared`,
+`GET/POST /api/notes/notebooks/:id/members`, `PATCH/DELETE …/members/:userId`,
+`GET/POST /api/notes/notebooks/:id/comments`, `PATCH/DELETE …/comments/:cid`.
+
+AI assistants (MCP / API tokens) get `list_shared_notebooks`,
+`list_notebook_comments` and `add_notebook_comment`, and `get_notebook` /
+`update_notebook` work on shared notebooks within the user's role. Member
+management is never available to tokens.

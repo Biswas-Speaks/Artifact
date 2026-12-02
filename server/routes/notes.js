@@ -13,6 +13,36 @@ function randomName() { return `${colors[crypto.randomInt(colors.length)]}-${ani
 function notebookUrl(workspace, slug) {
   return `${C.PROTO}://${workspace}.${C.BASE}${C.PPORT ? ':' + C.PPORT : ''}/${encodeURIComponent(slug)}`;
 }
+const ROLES = Object.freeze({ viewer: 1, commenter: 2, editor: 3, owner: 4 });
+const MEMBER_ROLES = ['viewer', 'commenter', 'editor'];
+const atLeast = (role, needed) => (ROLES[role] || 0) >= ROLES[needed];
+
+/**
+ * A notebook plus the caller's role on it: 'owner' (the workspace owner),
+ * or the member role. Anyone else gets 404, so a notebook's existence is not
+ * revealed. Notebooks of banned or deactivated owners are unavailable.
+ */
+async function notebookAccess(query, id, uid, needed = 'viewer') {
+  const { rows } = await query(
+    `SELECT n.*, w.slug AS ws_slug, w.user_id AS owner_id, m.role AS member_role
+     FROM notebooks n JOIN note_workspaces w ON w.id=n.workspace_id
+     JOIN users o ON o.id=w.user_id AND o.active=TRUE AND o.banned=FALSE
+     LEFT JOIN notebook_members m ON m.notebook_id=n.id AND m.user_id=$2
+     WHERE n.id=$1`, [id, uid]);
+  const row = rows[0];
+  const role = row && (row.owner_id === uid ? 'owner' : row.member_role);
+  if (!role) throw fail('Notebook not found', 404);
+  if (!atLeast(role, needed)) {
+    throw fail({ commenter: 'You can view this notebook but not comment on it', editor: 'You can comment on this notebook but not edit it', owner: 'Only the notebook owner can do that' }[needed], 403);
+  }
+  return { row, role };
+}
+function present(row, role) {
+  const { ws_slug, owner_id, member_role, ...notebook } = row;
+  void member_role;
+  return { ...notebook, role, owner_id, url: notebookUrl(ws_slug, row.slug) };
+}
+
 module.exports = function register(router, { q, transaction, requireDB, requireAuth, requireUUID, requireVerified, wrap }) {
   async function workspace(uid, query = q) {
     const { rows } = await query('SELECT id,slug,name FROM note_workspaces WHERE user_id=$1', [uid]);
@@ -51,8 +81,20 @@ module.exports = function register(router, { q, transaction, requireDB, requireA
   }));
   router.get('/notes/notebooks', requireDB, requireAuth, wrap(async (req, res) => {
     const ws = await workspace(req.uid);
-    const { rows } = await q('SELECT id,title,slug,revision,published,updated_at FROM notebooks WHERE workspace_id=$1 ORDER BY updated_at DESC', [ws.id]);
-    res.json({ notebooks: rows.map(n => ({ ...n, url: notebookUrl(ws.slug, n.slug) })) });
+    const { rows } = await q(`SELECT n.id,n.title,n.slug,n.revision,n.published,n.updated_at,
+        (SELECT COUNT(*)::int FROM notebook_members m WHERE m.notebook_id=n.id) AS members
+      FROM notebooks n WHERE n.workspace_id=$1 ORDER BY n.updated_at DESC`, [ws.id]);
+    res.json({ notebooks: rows.map(n => ({ ...n, role: 'owner', url: notebookUrl(ws.slug, n.slug) })) });
+  }));
+  /** Notebooks other people shared with me (works without a workspace of my own). */
+  router.get('/notes/shared', requireDB, requireAuth, wrap(async (req, res) => {
+    const { rows } = await q(`SELECT n.id,n.title,n.slug,n.revision,n.published,n.updated_at,m.role,w.slug AS ws_slug,
+        o.username AS owner_username, o.full_name AS owner_name
+      FROM notebook_members m JOIN notebooks n ON n.id=m.notebook_id
+      JOIN note_workspaces w ON w.id=n.workspace_id
+      JOIN users o ON o.id=w.user_id AND o.active=TRUE AND o.banned=FALSE
+      WHERE m.user_id=$1 ORDER BY n.updated_at DESC LIMIT 500`, [req.uid]);
+    res.json({ notebooks: rows.map(({ ws_slug, ...n }) => ({ ...n, url: notebookUrl(ws_slug, n.slug) })) });
   }));
   router.post('/notes/notebooks', requireDB, requireAuth, wrap(async (req, res) => {
     const title = req.body?.title;
@@ -64,26 +106,34 @@ module.exports = function register(router, { q, transaction, requireDB, requireA
       const count = await query('SELECT COUNT(*)::int AS n FROM notebooks WHERE workspace_id=$1', [ws.id]);
       const { limits } = await getEntitlements(req.uid, query);
       if (count.rows[0].n >= limits.notebooks) throw limitError('notebooks', count.rows[0].n, limits.notebooks);
-      const { rows } = await query('INSERT INTO notebooks (workspace_id,title,slug) VALUES ($1,$2,$3) RETURNING *', [ws.id, title.trim(), slug]);
-      return { ...rows[0], url: notebookUrl(ws.slug, slug) };
+      const { rows } = await query('INSERT INTO notebooks (workspace_id,title,slug,updated_by) VALUES ($1,$2,$3,$4) RETURNING *', [ws.id, title.trim(), slug, req.uid]);
+      return present({ ...rows[0], ws_slug: ws.slug, owner_id: req.uid }, 'owner');
     });
     res.status(201).json({ notebook: result });
   }));
   router.get('/notes/notebooks/:id', requireDB, requireAuth, requireUUID, wrap(async (req, res) => {
-    const ws = await workspace(req.uid);
-    const { rows } = await q('SELECT * FROM notebooks WHERE id=$1 AND workspace_id=$2', [req.params.id, ws.id]);
-    if (!rows[0]) throw fail('Notebook not found', 404);
-    res.set('Cache-Control', 'no-store').json({ notebook: { ...rows[0], url: notebookUrl(ws.slug, rows[0].slug) } });
+    const { row, role } = await notebookAccess(q, req.params.id, req.uid);
+    res.set('Cache-Control', 'no-store').json({ notebook: present(row, role) });
+  }));
+  /** Cheap "has it changed?" check so open editors notice other people's saves. */
+  router.get('/notes/notebooks/:id/head', requireDB, requireAuth, requireUUID, wrap(async (req, res) => {
+    const { row } = await notebookAccess(q, req.params.id, req.uid);
+    const { rows } = await q('SELECT username, full_name FROM users WHERE id=$1', [row.updated_by]);
+    res.set('Cache-Control', 'no-store').json({ revision: row.revision, updated_at: row.updated_at,
+      updated_by: row.updated_by && rows[0] ? { id: row.updated_by, username: rows[0].username, full_name: rows[0].full_name } : null });
   }));
   router.put('/notes/notebooks/:id', requireDB, requireAuth, requireUUID, wrap(async (req, res) => {
     const { title, slug, body, revision } = req.body || {};
     if (typeof title !== 'string' || !title.trim() || title.length > 200 || !noteSlug(slug) || typeof body !== 'string' || Buffer.byteLength(body) > C.MAX_NOTEBOOK_BYTES || !Number.isSafeInteger(revision) || revision < 1) throw fail('Invalid title, slug, body size or revision');
-    const ws = await workspace(req.uid);
-    const { rows } = await q('UPDATE notebooks SET title=$1,slug=$2,body=$3,revision=revision+1,updated_at=now() WHERE id=$4 AND workspace_id=$5 AND revision=$6 RETURNING *', [title.trim(), slug, body, req.params.id, ws.id, revision]);
-    if (!rows[0]) throw fail('Notebook changed or is unavailable. Reload before saving; keep a copy of your edits.', 409);
-    res.json({ notebook: { ...rows[0], url: notebookUrl(ws.slug, rows[0].slug) } });
+    const { row, role } = await notebookAccess(q, req.params.id, req.uid, 'editor');
+    // The URL name belongs to the owner's public site.
+    if (role !== 'owner' && slug !== row.slug) throw fail('Only the owner can change the notebook URL', 403);
+    const { rows } = await q('UPDATE notebooks SET title=$1,slug=$2,body=$3,revision=revision+1,updated_at=now(),updated_by=$6 WHERE id=$4 AND revision=$5 RETURNING *', [title.trim(), slug, body, req.params.id, revision, req.uid]);
+    if (!rows[0]) throw fail('Someone else saved this notebook. Reload before saving; keep a copy of your edits.', 409);
+    res.json({ notebook: present({ ...rows[0], ws_slug: row.ws_slug, owner_id: row.owner_id }, role) });
   }));
   for (const action of ['publish', 'unpublish']) router.post(`/notes/notebooks/:id/${action}`, requireDB, requireAuth, requireUUID, requireVerified, wrap(async (req, res) => {
+    await notebookAccess(q, req.params.id, req.uid, 'owner');
     const ws = await workspace(req.uid);
     const revision = req.body?.revision;
     if (!Number.isSafeInteger(revision)) throw fail('Expected current notebook revision');
@@ -91,9 +141,10 @@ module.exports = function register(router, { q, transaction, requireDB, requireA
       live_title=CASE WHEN $1 THEN title ELSE NULL END,revision=revision+1,updated_at=now()
       WHERE id=$2 AND workspace_id=$3 AND revision=$4 RETURNING *`, [action === 'publish', req.params.id, ws.id, revision]);
     if (!rows[0]) throw fail('Notebook changed; reload before publishing', 409);
-    res.json({ notebook: { ...rows[0], url: notebookUrl(ws.slug, rows[0].slug) } });
+    res.json({ notebook: present({ ...rows[0], ws_slug: ws.slug, owner_id: req.uid }, 'owner') });
   }));
   router.delete('/notes/notebooks/:id', requireDB, requireAuth, requireUUID, wrap(async (req, res) => {
+    await notebookAccess(q, req.params.id, req.uid, 'owner');
     const ws = await workspace(req.uid);
     const { rowCount } = await q('DELETE FROM notebooks WHERE id=$1 AND workspace_id=$2', [req.params.id, ws.id]);
     if (!rowCount) throw fail('Notebook not found', 404);
@@ -101,5 +152,8 @@ module.exports = function register(router, { q, transaction, requireDB, requireA
   }));
 };
 module.exports.randomName = randomName;
+module.exports.notebookAccess = notebookAccess;
+module.exports.ROLES = ROLES;
+module.exports.MEMBER_ROLES = MEMBER_ROLES;
 module.exports.noteSlug = noteSlug;
 module.exports.notebookUrl = notebookUrl;

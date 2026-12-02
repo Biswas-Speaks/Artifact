@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-type AvatarUser = { id: string; username: string; full_name?: string; avatar_version?: number };
+type AvatarUser = { id: string; username: string; full_name?: string | null; avatar_version?: number };
 
 export const avatarUrl = (u: AvatarUser) =>
   u.avatar_version ? `/api/avatars/${u.id}?v=${u.avatar_version}` : null;

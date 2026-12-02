@@ -35,7 +35,7 @@ export const STUDIO_TABS = [
   { to: '/drafts',    title: 'Drafts',    heading: 'Drafts',       icon: Pencil,      group: 'artifacts' },
   { to: '/images',    title: 'Images',    heading: 'Images',       icon: Image,       group: 'media'     },
   { to: '/files',     title: 'Files',     heading: 'Files',        icon: Files,       group: 'media'     },
-  { to: '/notes',     title: 'Notes',     heading: 'My notebooks', icon: NotebookPen, group: 'create'    },
+  { to: '/notes',     title: 'Neronote',  heading: 'My notebooks', icon: NotebookPen, group: 'create'    },
   { to: '/diagrams',  title: 'Diagrams',  heading: 'Diagrams',     icon: Workflow,    group: 'create'    },
   { to: '/settings',  title: 'Settings',  heading: 'Settings',     icon: Settings,    group: 'account'   },
   { to: '/billing',   title: 'Billing',   heading: 'Billing',      icon: CreditCard,  group: 'account'   },

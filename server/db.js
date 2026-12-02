@@ -556,6 +556,27 @@ async function init() {
     published BOOLEAN NOT NULL DEFAULT FALSE, live_body TEXT, live_title TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(workspace_id,slug)
   )`);
+  // Neronote sharing (additive): members with view/comment/edit roles and
+  // comment threads. The owner is the workspace owner and is never a member row.
+  await q(`ALTER TABLE notebooks ADD COLUMN IF NOT EXISTS updated_by UUID REFERENCES users(id) ON DELETE SET NULL`);
+  await q(`CREATE TABLE IF NOT EXISTS notebook_members (
+    notebook_id UUID NOT NULL REFERENCES notebooks(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK (role IN ('viewer','commenter','editor')),
+    invited_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (notebook_id, user_id)
+  )`);
+  await q(`CREATE INDEX IF NOT EXISTS notebook_members_user_idx ON notebook_members(user_id)`);
+  await q(`CREATE TABLE IF NOT EXISTS notebook_comments (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    notebook_id UUID NOT NULL REFERENCES notebooks(id) ON DELETE CASCADE,
+    user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    parent_id UUID REFERENCES notebook_comments(id) ON DELETE CASCADE,
+    body TEXT NOT NULL, quote TEXT, resolved BOOLEAN NOT NULL DEFAULT FALSE,
+    resolved_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`);
+  await q(`CREATE INDEX IF NOT EXISTS notebook_comments_nb_idx ON notebook_comments(notebook_id, created_at)`);
   await q(`CREATE TABLE IF NOT EXISTS api_tokens (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     name TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, scopes TEXT[] NOT NULL,

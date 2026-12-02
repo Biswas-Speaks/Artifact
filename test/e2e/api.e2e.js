@@ -400,6 +400,102 @@ test('visitor tracking: admin sees details + CSV, creators totals only, bots/DNT
   assert.equal((await erin.get('/api/admin/visitors/export.csv')).status, 403);
 });
 
+test('neronote sharing: view/comment/edit roles, owner-only actions, comments, limits, leave, tokens', async () => {
+  const owner = await signup('nora');
+  const ed = await signup('eddy');
+  const com = await signup('cody');
+  const view = await signup('vera');
+  const stranger = await signup('sven');
+  await owner.post('/api/notes/workspace');
+  const nb = (await owner.post('/api/notes/notebooks', { title: 'Plan' })).body.notebook;
+  assert.equal(nb.role, 'owner');
+  const base = `/api/notes/notebooks/${nb.id}`;
+
+  // Invites: owner only, valid roles, real accounts, not the owner.
+  assert.equal((await owner.post(`${base}/members`, { identifier: ed.username, role: 'editor' })).status, 201);
+  assert.equal((await owner.post(`${base}/members`, { identifier: `cody${run}@e2e.test`, role: 'commenter' })).status, 201, 'by email');
+  assert.equal((await owner.post(`${base}/members`, { identifier: view.username, role: 'admin' })).status, 400);
+  assert.equal((await owner.post(`${base}/members`, { identifier: 'nobody-here-xyz', role: 'viewer' })).status, 404);
+  assert.equal((await owner.post(`${base}/members`, { identifier: owner.username, role: 'viewer' })).status, 400);
+  assert.equal((await ed.post(`${base}/members`, { identifier: view.username, role: 'viewer' })).status, 403, 'editors cannot invite');
+  // Free plan: 2 people per notebook.
+  const third = await owner.post(`${base}/members`, { identifier: view.username, role: 'viewer' });
+  assert.equal(third.status, 402); assert.equal(third.body.code, 'LIMIT_REACHED');
+  assert.equal((await owner.patch(`${base}/members/${com.id}`, { role: 'viewer' })).status, 200, 'role changes are free');
+  await owner.patch(`${base}/members/${com.id}`, { role: 'commenter' });
+  await grantPlan(owner.id, 'creator');
+  assert.equal((await owner.post(`${base}/members`, { identifier: view.username, role: 'viewer' })).status, 201);
+
+  // Members list: emails only for the owner.
+  const asOwner = (await owner.get(`${base}/members`)).body;
+  assert.equal(asOwner.members.length, 3); assert.ok(asOwner.members.every(m => m.email));
+  const asEd = (await ed.get(`${base}/members`)).body;
+  assert.equal(asEd.role, 'editor'); assert.ok(asEd.members.every(m => m.email === null));
+
+  // Strangers can't tell it exists.
+  for (const path of [base, `${base}/members`, `${base}/comments`, `${base}/head`]) assert.equal((await stranger.get(path)).status, 404, path);
+  assert.equal((await stranger.put(base, { title: 'x', slug: nb.slug, body: 'x', revision: 1 })).status, 404);
+
+  // Shared list and roles.
+  const shared = (await view.get('/api/notes/shared')).body.notebooks;
+  assert.equal(shared.length, 1); assert.equal(shared[0].role, 'viewer'); assert.equal(shared[0].owner_username, owner.username);
+  assert.equal((await view.get(base)).body.notebook.role, 'viewer');
+
+  // Editing: editor yes (not the URL), commenter/viewer no; revisions guard races.
+  let rev = (await ed.get(base)).body.notebook.revision;
+  const edited = await ed.put(base, { title: 'Plan v2', slug: nb.slug, body: '# Edited by eddy', revision: rev });
+  assert.equal(edited.status, 200); assert.equal(edited.body.notebook.role, 'editor');
+  assert.equal((await ed.put(base, { title: 'x', slug: 'hijack', body: 'x', revision: edited.body.notebook.revision })).status, 403, 'only owner changes slug');
+  assert.equal((await com.put(base, { title: 'x', slug: nb.slug, body: 'x', revision: edited.body.notebook.revision })).status, 403);
+  assert.equal((await view.put(base, { title: 'x', slug: nb.slug, body: 'x', revision: edited.body.notebook.revision })).status, 403);
+  assert.equal((await owner.put(base, { title: 'Plan', slug: nb.slug, body: 'stale', revision: rev })).status, 409, 'stale save refused');
+  const head = (await owner.get(`${base}/head`)).body;
+  assert.equal(head.revision, edited.body.notebook.revision); assert.equal(head.updated_by.username, ed.username);
+
+  // Owner-only actions.
+  for (const c of [ed, com, view]) {
+    assert.equal((await c.post(`${base}/publish`, { revision: head.revision })).status, 403);
+    assert.equal((await c.del(base)).status, 403);
+  }
+
+  // Comments.
+  assert.equal((await view.post(`${base}/comments`, { body: 'hi' })).status, 403, 'viewers read only');
+  const c1 = await com.post(`${base}/comments`, { body: 'Is this final?', quote: 'Edited by eddy' });
+  assert.equal(c1.status, 201); assert.equal(c1.body.comment.quote, 'Edited by eddy');
+  const reply = await ed.post(`${base}/comments`, { body: 'Not yet', parent_id: c1.body.comment.id });
+  const nested = await com.post(`${base}/comments`, { body: 'ok', parent_id: reply.body.comment.id });
+  assert.equal(nested.body.comment.parent_id, c1.body.comment.id, 'threads stay one level deep');
+  assert.equal((await com.post(`${base}/comments`, { body: 'x'.repeat(5001) })).status, 400);
+  assert.equal((await ed.patch(`${base}/comments/${c1.body.comment.id}`, { body: 'rewrite' })).status, 403, 'only authors edit text');
+  assert.equal((await com.patch(`${base}/comments/${c1.body.comment.id}`, { body: 'Is this final now?' })).body.comment.body, 'Is this final now?');
+  assert.equal((await ed.patch(`${base}/comments/${c1.body.comment.id}`, { resolved: true })).body.comment.resolved, true, 'editors resolve');
+  assert.equal((await com.patch(`${base}/comments/${reply.body.comment.id}`, { resolved: true })).status, 400, 'replies are not resolved');
+  assert.equal((await com.del(`${base}/comments/${reply.body.comment.id}`)).status, 403, 'not their reply');
+  assert.equal((await view.get(`${base}/comments`)).body.comments.length, 3);
+  assert.equal((await owner.del(`${base}/comments/${reply.body.comment.id}`)).status, 200, 'owner moderates');
+
+  // Leaving and removal.
+  assert.equal((await com.del(`${base}/members/${view.id}`)).status, 403);
+  assert.equal((await view.del(`${base}/members/${view.id}`)).status, 200, 'leave');
+  assert.equal((await view.get(base)).status, 404);
+  assert.equal((await owner.del(`${base}/members/${com.id}`)).status, 200);
+  assert.equal((await com.get(base)).status, 404);
+
+  // API tokens: may read shared notebooks and comment, never manage members.
+  const tok = await ed.post('/api/tokens', { name: 'mcp', scopes: ['notes:read', 'notes:write'], expiresInDays: 1 });
+  const auth = { authorization: `Bearer ${tok.body.token}` };
+  const anon = client();
+  assert.equal((await anon.get('/api/notes/shared', auth)).body.notebooks.length, 1);
+  assert.equal((await anon.post(`${base}/comments`, { body: 'from the assistant' }, auth)).status, 201);
+  assert.equal((await anon.post(`${base}/members`, { identifier: stranger.username, role: 'editor' }, auth)).status, 403);
+  assert.equal((await anon.get(`${base}/members`, auth)).status, 403);
+
+  // Deleting the notebook removes members and comments with it.
+  assert.equal((await owner.del(base)).status, 200);
+  const { rows } = await db.query('SELECT (SELECT COUNT(*) FROM notebook_members WHERE notebook_id=$1)::int + (SELECT COUNT(*) FROM notebook_comments WHERE notebook_id=$1)::int AS n', [nb.id]);
+  assert.equal(rows[0].n, 0);
+});
+
 test('secret proxy: owner-only setup, plan limit, origin/rate/path/method checks, no secret leaks, MCP read-only', async () => {
   const pat = await signup('pat');
   const art = await pat.post('/api/artifacts', { name: 'Proxy site', type: 'web' });
@@ -808,7 +904,7 @@ test('device sign-in: link + code, approval in the browser, token captured by po
   assert.equal((await poll()).error, 'invalid_grant', 'device codes are single-use');
   const r = await fetch(BASE + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tok.access_token}` },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }).then(x => x.json());
-  assert.deepEqual(r.result.tools.map(t => t.name).sort(), ['get_notebook', 'get_workspace', 'list_notebooks']);
+  assert.deepEqual(r.result.tools.map(t => t.name).sort(), ['get_notebook', 'get_workspace', 'list_notebook_comments', 'list_notebooks', 'list_shared_notebooks']);
   assert.equal((await alice.post('/api/oauth/device', { code: start.user_code, approve: true })).status, 404, 'used codes cannot be re-approved');
 });
 
