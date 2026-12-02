@@ -181,6 +181,10 @@ https://workspace-name.biswa.io/notebook-slug
 Publication snapshots saved content. Later draft edits remain private until another
 publish. Unpublish uses `/api/notes/notebooks/{id}/unpublish` with the latest revision.
 
+## Help Center
+
+People who get stuck can use the public **Help Center** at `/help/connect-ai`. It has setup guides, a "Test my connection" check, troubleshooting and copy-ready prompts. Connected assistants can read the same content with the `get_help` tool (no permission needed), e.g. `get_help({ topic: "permission" })`.
+
 ## Errors and recovery
 
 - 400: invalid payload, name, token challenge or filename.

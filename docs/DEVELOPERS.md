@@ -116,6 +116,7 @@ curl -s https://YOUR-DOMAIN/mcp \
 
 | Tool | Endpoint | Scope | Notes |
 |---|---|---|---|
+| `get_help` | `GET /api/help` | none (public) | Setup guides, fixes for common errors and ready-made prompts. Optional `topic`. |
 | `get_usage` | `GET /api/usage` | `artifacts:read` | Show your plan, usage and limits (artifacts, live sites, diagrams, storage). Check before creating many items. |
 | `list_artifacts` | `GET /api/artifacts` | `artifacts:read` | List your artifacts and ones shared with you, with publish status and quota. |
 | `get_artifact` | `GET /api/artifacts/{id}` | `artifacts:read` | Read an artifact: pages (HTML), CSS, JS and status. |

@@ -66,15 +66,17 @@ function validateArgs(tool, args) {
 async function callTool(app, auth, name, args = {}) {
   const tool = tools.find(t => t.name === name);
   if (!tool) return { isError: true, content: [{ type: 'text', text: `Unknown tool "${name}"` }] };
-  if (!auth.scopes.includes(tool.scope)) {
+  if (tool.scope && !auth.scopes.includes(tool.scope)) {
     return { isError: true, content: [{ type: 'text', text: `This connection does not have the "${tool.scope}" permission. Reconnect the app and allow it.` }] };
   }
   const invalid = validateArgs(tool, args);
   if (invalid) return { isError: true, content: [{ type: 'text', text: invalid }] };
 
   const { id, ...body } = args;
-  const path = tool.path.replace('{id}', encodeURIComponent(id ?? ''));
   const withBody = !['GET', 'DELETE'].includes(tool.method);
+  // GET tools pass their (non-id) arguments as query parameters.
+  const query = !withBody && Object.keys(body).length ? `?${new URLSearchParams(body)}` : '';
+  const path = tool.path.replace('{id}', encodeURIComponent(id ?? '')) + query;
   const response = await internalRequest(app, {
     method: tool.method, path,
     headers: { authorization: `Bearer ${auth.token}` },
@@ -112,7 +114,7 @@ async function handleMessage(app, auth, message) {
       return rpcResult(id, {});
     case 'tools/list':
       return rpcResult(id, {
-        tools: tools.filter(t => auth.scopes.includes(t.scope))
+        tools: tools.filter(t => !t.scope || auth.scopes.includes(t.scope))
           .map(({ name, description, inputSchema, annotations }) => ({ name, title: annotations.title, description, inputSchema, annotations })),
       });
     case 'tools/call': {

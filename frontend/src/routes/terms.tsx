@@ -40,7 +40,7 @@ function TermsPage() {
           <p>We may review, unpublish or remove content that breaks these rules, and may suspend or close accounts that do. Where it is safe and lawful we will tell you why. Report abuse with the Report link on any published site, or at <Link to="/contact" className="text-accent hover:underline">/contact</Link>.</p>
         </> },
         { id: 'ai-and-integrations', title: 'AI features and integrations', body: <>
-          <p>AI features use your own API keys with providers such as Google Gemini, OpenAI and Groq. Your use of those providers is also governed by their terms, and you pay them directly for that usage. AI output can be wrong: check it before you publish it.</p>
+          <p>AI features use your own API keys with providers such as Google Gemini, OpenAI, Groq and OpenRouter. Your use of those providers is also governed by their terms, and you pay them directly for that usage. AI output can be wrong: check it before you publish it.</p>
           <p>API tokens and AI assistant connections (MCP, OAuth) act with the permissions you grant. You can revoke them at any time in Settings.</p>
         </> },
         { id: 'plans', title: 'Plans, limits and when a plan ends', body: <>

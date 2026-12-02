@@ -612,6 +612,11 @@ async function init() {
     user_id UUID REFERENCES users(id) ON DELETE CASCADE,
     expires_at TIMESTAMPTZ NOT NULL, last_poll_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
   )`);
+  // "Sign in with OpenRouter": one-time PKCE state per user (10 minutes).
+  await q(`CREATE TABLE IF NOT EXISTS openrouter_oauth (
+    state_hash TEXT PRIMARY KEY, user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    verifier TEXT NOT NULL, expires_at TIMESTAMPTZ NOT NULL
+  )`);
   await q(`CREATE TABLE IF NOT EXISTS oauth_codes (
     code_hash TEXT PRIMARY KEY, client_id TEXT NOT NULL,
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,

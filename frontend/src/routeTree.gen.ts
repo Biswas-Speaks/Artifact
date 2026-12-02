@@ -41,8 +41,10 @@ import { Route as ASlugRouteImport } from './routes/a.$slug'
 import { Route as DShareIdRouteImport } from './routes/d.$shareId'
 import { Route as DiagramIdRouteImport } from './routes/diagram.$id'
 import { Route as EditorSlugRouteImport } from './routes/editor.$slug'
+import { Route as HelpConnectAiRouteImport } from './routes/help.connect-ai'
 import { Route as LibrarySlugRouteImport } from './routes/library_.$slug'
 import { Route as OauthAuthorizeRouteImport } from './routes/oauth.authorize'
+import { Route as AiOpenrouterCallbackRouteImport } from './routes/ai_.openrouter.callback'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -204,6 +206,11 @@ const EditorSlugRoute = EditorSlugRouteImport.update({
   path: '/editor/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const HelpConnectAiRoute = HelpConnectAiRouteImport.update({
+  id: '/help/connect-ai',
+  path: '/help/connect-ai',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LibrarySlugRoute = LibrarySlugRouteImport.update({
   id: '/library_/$slug',
   path: '/library/$slug',
@@ -212,6 +219,11 @@ const LibrarySlugRoute = LibrarySlugRouteImport.update({
 const OauthAuthorizeRoute = OauthAuthorizeRouteImport.update({
   id: '/oauth/authorize',
   path: '/oauth/authorize',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AiOpenrouterCallbackRoute = AiOpenrouterCallbackRouteImport.update({
+  id: '/ai_/openrouter/callback',
+  path: '/ai/openrouter/callback',
   getParentRoute: () => rootRouteImport,
 } as any)
 
@@ -248,8 +260,10 @@ export interface FileRoutesByFullPath {
   '/d/$shareId': typeof DShareIdRoute
   '/diagram/$id': typeof DiagramIdRoute
   '/editor/$slug': typeof EditorSlugRoute
+  '/help/connect-ai': typeof HelpConnectAiRoute
   '/library/$slug': typeof LibrarySlugRoute
   '/oauth/authorize': typeof OauthAuthorizeRoute
+  '/ai/openrouter/callback': typeof AiOpenrouterCallbackRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -284,8 +298,10 @@ export interface FileRoutesByTo {
   '/d/$shareId': typeof DShareIdRoute
   '/diagram/$id': typeof DiagramIdRoute
   '/editor/$slug': typeof EditorSlugRoute
+  '/help/connect-ai': typeof HelpConnectAiRoute
   '/library/$slug': typeof LibrarySlugRoute
   '/oauth/authorize': typeof OauthAuthorizeRoute
+  '/ai/openrouter/callback': typeof AiOpenrouterCallbackRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -321,8 +337,10 @@ export interface FileRoutesById {
   '/d/$shareId': typeof DShareIdRoute
   '/diagram/$id': typeof DiagramIdRoute
   '/editor/$slug': typeof EditorSlugRoute
+  '/help/connect-ai': typeof HelpConnectAiRoute
   '/library_/$slug': typeof LibrarySlugRoute
   '/oauth/authorize': typeof OauthAuthorizeRoute
+  '/ai_/openrouter/callback': typeof AiOpenrouterCallbackRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -359,8 +377,10 @@ export interface FileRouteTypes {
     | '/d/$shareId'
     | '/diagram/$id'
     | '/editor/$slug'
+    | '/help/connect-ai'
     | '/library/$slug'
     | '/oauth/authorize'
+    | '/ai/openrouter/callback'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -395,8 +415,10 @@ export interface FileRouteTypes {
     | '/d/$shareId'
     | '/diagram/$id'
     | '/editor/$slug'
+    | '/help/connect-ai'
     | '/library/$slug'
     | '/oauth/authorize'
+    | '/ai/openrouter/callback'
   id:
     | '__root__'
     | '/'
@@ -431,8 +453,10 @@ export interface FileRouteTypes {
     | '/d/$shareId'
     | '/diagram/$id'
     | '/editor/$slug'
+    | '/help/connect-ai'
     | '/library_/$slug'
     | '/oauth/authorize'
+    | '/ai_/openrouter/callback'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -468,8 +492,10 @@ export interface RootRouteChildren {
   DShareIdRoute: typeof DShareIdRoute
   DiagramIdRoute: typeof DiagramIdRoute
   EditorSlugRoute: typeof EditorSlugRoute
+  HelpConnectAiRoute: typeof HelpConnectAiRoute
   LibrarySlugRoute: typeof LibrarySlugRoute
   OauthAuthorizeRoute: typeof OauthAuthorizeRoute
+  AiOpenrouterCallbackRoute: typeof AiOpenrouterCallbackRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -698,6 +724,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EditorSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/help/connect-ai': {
+      id: '/help/connect-ai'
+      path: '/help/connect-ai'
+      fullPath: '/help/connect-ai'
+      preLoaderRoute: typeof HelpConnectAiRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/library_/$slug': {
       id: '/library_/$slug'
       path: '/library/$slug'
@@ -710,6 +743,13 @@ declare module '@tanstack/react-router' {
       path: '/oauth/authorize'
       fullPath: '/oauth/authorize'
       preLoaderRoute: typeof OauthAuthorizeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ai_/openrouter/callback': {
+      id: '/ai_/openrouter/callback'
+      path: '/ai/openrouter/callback'
+      fullPath: '/ai/openrouter/callback'
+      preLoaderRoute: typeof AiOpenrouterCallbackRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -748,8 +788,10 @@ const rootRouteChildren: RootRouteChildren = {
   DShareIdRoute: DShareIdRoute,
   DiagramIdRoute: DiagramIdRoute,
   EditorSlugRoute: EditorSlugRoute,
+  HelpConnectAiRoute: HelpConnectAiRoute,
   LibrarySlugRoute: LibrarySlugRoute,
   OauthAuthorizeRoute: OauthAuthorizeRoute,
+  AiOpenrouterCallbackRoute: AiOpenrouterCallbackRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

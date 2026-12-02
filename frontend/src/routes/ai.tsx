@@ -1,6 +1,6 @@
 /**
  * frontend/src/routes/ai.tsx
- * BYOK AI Settings page — Google Gemini, OpenAI, and Groq.
+ * BYOK AI Settings page — Google Gemini, OpenAI, Groq and OpenRouter (one-click sign-in).
  * Keys are encrypted server-side (AES-256-GCM) and never returned after saving.
  */
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
@@ -29,7 +29,7 @@ async function apiFetch<T>(path: string, opts?: RequestInit): Promise<T> {
 }
 
 // ── Provider config ────────────────────────────────────────────────────────
-type ProviderKey = "gemini" | "openai" | "groq";
+type ProviderKey = "gemini" | "openai" | "groq" | "openrouter";
 
 interface ProviderConfig {
   label: string;
@@ -72,6 +72,16 @@ const PROVIDERS: Record<ProviderKey, ProviderConfig> = {
     placeholder: "gsk_…",
     hint: "console.groq.com → API keys",
     icon: "⚡",
+  },
+  openrouter: {
+    label: "OpenRouter",
+    color: "from-violet-500 to-fuchsia-500",
+    bg: "bg-violet-500/10",
+    border: "border-violet-500/60",
+    text: "text-violet-500",
+    placeholder: "sk-or-…",
+    hint: "openrouter.ai → Keys, or use Sign in with OpenRouter",
+    icon: "⇄",
   },
 };
 
@@ -276,7 +286,7 @@ export default function AISettingsPage() {
       <h1 className="font-display text-3xl font-semibold sm:text-4xl">AI Settings</h1>
       <p className="mt-2 text-sm text-muted-foreground">
         Connect your own API key to enable AI code generation in the editor.
-        Supports Google Gemini, OpenAI, and Groq.
+        Supports Google Gemini, OpenAI, Groq and OpenRouter.
       </p>
 
       {/* BYOK info box */}
@@ -398,10 +408,11 @@ export default function AISettingsPage() {
           </div>
 
           <div className="space-y-5">
-            {/* Provider tiles — 3 columns */}
+            <OpenRouterSignIn />
+            {/* Provider tiles */}
             <div>
               <label className="mb-2 block text-sm font-medium">Provider</label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 {PROVIDER_KEYS.map(p => (
                   <ProviderTile
                     key={p}
@@ -443,7 +454,8 @@ export default function AISettingsPage() {
                   href={
                     provider === "gemini" ? "https://aistudio.google.com/app/apikey"
                     : provider === "openai" ? "https://platform.openai.com/api-keys"
-                    : "https://console.groq.com/keys"
+                    : provider === "groq" ? "https://console.groq.com/keys"
+                    : "https://openrouter.ai/settings/keys"
                   }
                   target="_blank"
                   rel="noreferrer"
@@ -524,7 +536,7 @@ export default function AISettingsPage() {
       {/* ── Provider comparison ─────────────────────────────────────────── */}
       <section className="mt-6 rounded-2xl border border-border bg-card p-6">
         <h3 className="mb-5 font-display text-lg font-semibold">Provider comparison</h3>
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {/* Gemini */}
           <div className="rounded-xl border border-blue-500/20 bg-blue-500/5 p-4">
             <div className="mb-2 flex items-center gap-2">
@@ -564,6 +576,19 @@ export default function AISettingsPage() {
               <li className="text-[11px] opacity-70">Key starts with: gsk_…</li>
             </ul>
           </div>
+          {/* OpenRouter */}
+          <div className="rounded-xl border border-violet-500/20 bg-violet-500/5 p-4">
+            <div className="mb-2 flex items-center gap-2">
+              <span className="text-lg">⇄</span>
+              <span className="font-semibold text-violet-500">OpenRouter</span>
+            </div>
+            <ul className="space-y-1 text-xs text-muted-foreground">
+              <li>✓ One-click sign-in, no key to paste</li>
+              <li>✓ GPT, Claude, Gemini, Llama and more</li>
+              <li>✓ Some models are free</li>
+              <li className="text-[11px] opacity-70">Key starts with: sk-or-…</li>
+            </ul>
+          </div>
         </div>
       </section>
 
@@ -586,5 +611,35 @@ export default function AISettingsPage() {
         </div>
       </section>
     </StudioShell>
+  );
+}
+
+/** One-click "Sign in with OpenRouter": no key to copy. AI runs on the user's own OpenRouter credit. */
+function OpenRouterSignIn() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const start = async () => {
+    setBusy(true); setError("");
+    const r = await fetch("/api/ai/openrouter/start", { method: "POST", credentials: "include" });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok && d.url) window.location.href = d.url;
+    else { setBusy(false); setError(d.error || "Could not start sign-in. Try again."); }
+  };
+  return (
+    <div className="rounded-xl border border-violet-500/30 bg-violet-500/5 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-medium">Fastest: sign in with OpenRouter</p>
+          <p className="text-xs text-muted-foreground">One account for GPT, Claude, Gemini, Llama and more — some models are free. Nothing to copy or paste.</p>
+        </div>
+        <Button type="button" onClick={() => void start()} disabled={busy} className="bg-violet-600 text-white hover:bg-violet-700">
+          {busy ? <Loader2 className="animate-spin" size={15} /> : <span aria-hidden>⇄</span>} Sign in with OpenRouter
+        </Button>
+      </div>
+      {error && <p role="alert" className="mt-2 text-xs text-destructive">{error}</p>}
+      <p className="mt-2 text-xs text-muted-foreground">
+        Trouble connecting an assistant instead? See the <a href="/help/connect-ai" className="underline">Help Center</a>.
+      </p>
+    </div>
   );
 }

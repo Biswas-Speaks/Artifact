@@ -79,6 +79,7 @@ export function Footer() {
               <Link to="/explore" className="transition-colors hover:text-foreground">Explore</Link>
               <Link to="/pricing" className="transition-colors hover:text-foreground">Pricing</Link>
               <Link to="/developers" className="transition-colors hover:text-foreground">Developers</Link>
+              <Link to="/help/connect-ai" className="transition-colors hover:text-foreground">Help: connect AI</Link>
               <Link to="/about" className="transition-colors hover:text-foreground">About</Link>
               <Link to="/contact" className="transition-colors hover:text-foreground">Contact</Link>
               <Link to="/login" className="text-muted-foreground/60 transition-colors hover:text-foreground">Internal login</Link>

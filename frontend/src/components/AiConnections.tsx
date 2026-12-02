@@ -98,7 +98,10 @@ export function AiConnections() {
             only with the permissions you approve, and you can disconnect it at any time.
           </p>
         </div>
-        <Button asChild variant="ghost" size="sm"><Link to="/developers">Developer docs →</Link></Button>
+        <div className="flex gap-1">
+          <Button asChild variant="outline" size="sm"><Link to="/help/connect-ai">Need help?</Link></Button>
+          <Button asChild variant="ghost" size="sm"><Link to="/developers">Developer docs →</Link></Button>
+        </div>
       </div>
 
       <div className="mt-5 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-background p-2 pl-3">

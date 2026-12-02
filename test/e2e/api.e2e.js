@@ -990,7 +990,7 @@ test('device sign-in: link + code, approval in the browser, token captured by po
   assert.equal((await poll()).error, 'invalid_grant', 'device codes are single-use');
   const r = await fetch(BASE + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tok.access_token}` },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }).then(x => x.json());
-  assert.deepEqual(r.result.tools.map(t => t.name).sort(), ['get_notebook', 'get_workspace', 'list_notebook_comments', 'list_notebooks', 'list_shared_notebooks']);
+  assert.deepEqual(r.result.tools.map(t => t.name).sort(), ['get_help', 'get_notebook', 'get_workspace', 'list_notebook_comments', 'list_notebooks', 'list_shared_notebooks']);
   assert.equal((await alice.post('/api/oauth/device', { code: start.user_code, approve: true })).status, 404, 'used codes cannot be re-approved');
 });
 
@@ -1152,4 +1152,52 @@ test('plan expiry: grace, sites offline, archive, export, renewal restores, admi
   const log = await events();
   for (const a of ['archive_scheduled', 'unpublished', 'archived', 'restored', 'republished', 'purged']) assert.ok(log.includes(a), a);
   assert.equal((await boss.get('/api/admin/lifecycle/events?q=purged')).body.events.length >= 1, true);
+});
+
+test('help center: public guides, signed-in connection check, get_help over MCP, OpenRouter sign-in state', async () => {
+  const pub = await fetch(BASE + '/api/help').then(r => r.json());
+  assert.ok(pub.mcpUrl.endsWith('/mcp'));
+  assert.deepEqual(pub.guides.map(g => g.id), ['claude', 'claude-code', 'chatgpt', 'other']);
+  assert.ok(pub.faq.length >= 5 && pub.prompts.system.length > 100 && pub.prompts.starters.length >= 4);
+  const narrowed = await fetch(BASE + '/api/help?topic=permission').then(r => r.json());
+  assert.ok(narrowed.faq.some(f => f.id === 'permission'));
+
+  assert.equal((await client().get('/api/help/check')).status, 401);
+  const grace = await signup('grace');
+  const check = await grace.get('/api/help/check');
+  assert.equal(check.status, 200);
+  const ids = check.body.checks.map(c => c.id);
+  assert.ok(ids.includes('email') && ids.includes('connected') && ids.includes('limits'), ids.join());
+  assert.equal(check.body.checks.find(c => c.id === 'connected').status, 'warn');
+  assert.ok(!JSON.stringify(check.body).includes(PASSWORD));
+
+  // A connection with read-only scopes can still call get_help; the check then lists the app.
+  const app = await connectApp(grace, ['artifacts:read']);
+  const listed = (await app.rpc('tools/list')).result.tools.map(t => t.name);
+  assert.ok(listed.includes('get_help') && !listed.includes('create_artifact'));
+  const help = await app.call('get_help', { topic: 'chatgpt' });
+  assert.ok(!help.isError);
+  assert.equal(help.data.guides[0].id, 'chatgpt');
+  await app.call('get_usage', {});
+  const after = (await grace.get('/api/help/check')).body.checks;
+  assert.ok(after.some(c => c.id === `app-${app.clientId}` && c.status === 'pass'), JSON.stringify(after));
+  assert.ok(after.some(c => c.id === `scopes-${app.clientId}`));
+
+  // "Sign in with OpenRouter": PKCE S256 + per-user single-use state; other users can't finish it.
+  const start = await grace.post('/api/ai/openrouter/start');
+  assert.equal(start.status, 200);
+  const url = new URL(start.body.url);
+  assert.equal(url.origin + url.pathname, 'https://openrouter.ai/auth');
+  assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
+  assert.match(url.searchParams.get('callback_url'), /\/ai\/openrouter\/callback$/);
+  const state = url.searchParams.get('state');
+  assert.match(state, /^[a-f0-9]{48}$/);
+  const { rows } = await db.query('SELECT verifier FROM openrouter_oauth WHERE user_id=$1', [grace.id]);
+  assert.equal(rows.length, 1);
+  assert.notEqual(crypto.createHash('sha256').update(rows[0].verifier).digest('base64url'), state, 'verifier is never exposed');
+  const stolen = await bob.post('/api/ai/openrouter/finish', { code: 'x', state });
+  assert.equal(stolen.status, 409);
+  assert.equal(rows.length, (await db.query('SELECT 1 FROM openrouter_oauth WHERE user_id=$1', [grace.id])).rows.length, "another user's attempt doesn't consume the state");
+  assert.equal((await grace.post('/api/ai/openrouter/finish', { code: 'x', state: 'nothex' })).status, 400);
+  assert.equal((await grace.post('/api/ai/openrouter/start', undefined, { authorization: `Bearer ${app.token}` })).status, 403);
 });

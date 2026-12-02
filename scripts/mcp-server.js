@@ -178,6 +178,7 @@ async function handle(message, env = process.env, fetcher = fetch) {
     if (!token) return text('Not connected to Biswa yet. Call the sign_in tool and open the link it returns.', true);
     const url = new URL(tool.path.replace('{id}', encodeURIComponent(args.id)), origin);
     const { id, ...body } = args;
+    if (['GET', 'DELETE'].includes(tool.method)) for (const [k, v] of Object.entries(body)) url.searchParams.set(k, String(v));
     const response = await fetcher(url, { method: tool.method, redirect: 'error',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: ['GET', 'DELETE'].includes(tool.method) ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(30000) });

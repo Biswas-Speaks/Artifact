@@ -18,6 +18,7 @@ const TOPICS = Object.freeze({
   billing: 'Billing or payments',
   refund: 'Refund request',
   technical: 'Technical problem',
+  'ai-connection': 'Connecting an AI assistant',
   abuse: 'Report abuse',
   privacy: 'Privacy or data request',
   partnership: 'Partnership or press',

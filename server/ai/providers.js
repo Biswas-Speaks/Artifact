@@ -29,6 +29,12 @@ const ENDPOINTS = Object.freeze({
     models:   'https://api.groq.com/openai/v1/models',
     generate: 'https://api.groq.com/openai/v1/chat/completions',
   },
+  // OpenRouter: one account, many models; keys come from "Sign in with OpenRouter".
+  openrouter: {
+    models:   'https://openrouter.ai/api/v1/models',
+    key:      'https://openrouter.ai/api/v1/key',
+    generate: 'https://openrouter.ai/api/v1/chat/completions',
+  },
 });
 
 const VERIFY_TIMEOUT_MS     = 20_000;
@@ -40,11 +46,12 @@ const OPENAI_EXCLUDE_RE = /embedding|whisper|dall-e|tts|moderation|babbage|davin
 const GROQ_EXCLUDE_RE   = /whisper|guard|vision|tts|embed/i;
 
 // ── Preferred defaults ──────────────────────────────────────────────────────
-const DEFAULTS = { gemini: 'gemini-3.8-flash', openai: 'gpt-4o', groq: 'llama-3.3-70b-versatile' };
+const DEFAULTS = { gemini: 'gemini-3.8-flash', openai: 'gpt-4o', groq: 'llama-3.3-70b-versatile', openrouter: 'openai/gpt-4o-mini' };
 
 // ── Friendly error mapper ───────────────────────────────────────────────────
 function friendlyError(provider, status, phase) {
-  const name = { gemini: 'Google Gemini', openai: 'OpenAI', groq: 'Groq' }[provider] || provider;
+  const name = { gemini: 'Google Gemini', openai: 'OpenAI', groq: 'Groq', openrouter: 'OpenRouter' }[provider] || provider;
+  if (provider === 'openrouter' && status === 402) return 'Your OpenRouter account is out of credit. Add credit on openrouter.ai or pick a free model.';
   if (status === 401 || status === 403) return `${name} rejected the API key — it may be invalid or revoked.`;
   if (status === 429) return `${name} rate limit or quota exceeded. Wait a moment and try again.`;
   if (status === 503 || status === 529) return `${name} is temporarily overloaded. Please try again in a few seconds.`;
@@ -56,6 +63,10 @@ function friendlyError(provider, status, phase) {
 // ── Auth headers ────────────────────────────────────────────────────────────
 function authHeaders(provider, key) {
   if (provider === 'gemini') return { 'x-goog-api-key': key };
+  if (provider === 'openrouter') {
+    // Optional attribution headers recommended by OpenRouter.
+    return { Authorization: `Bearer ${key}`, 'HTTP-Referer': process.env.SITE_URL || 'https://biswa.io', 'X-Title': 'Biswa Artifacts' };
+  }
   return { Authorization: `Bearer ${key}` };
 }
 
@@ -110,7 +121,17 @@ const OUTPUT_SCHEMA = {
 
 async function verifyKey(provider, key) {
   if (!ENDPOINTS[provider]) {
-    return { ok: false, error: 'Unknown provider. Choose "gemini", "openai", or "groq".' };
+    return { ok: false, error: 'Unknown provider. Choose "gemini", "openai", "groq" or "openrouter".' };
+  }
+  if (provider === 'openrouter') {
+    // The model list is public, so check the key itself first.
+    try {
+      const keyResp = await fetchWithTimeout(ENDPOINTS.openrouter.key, { method: 'GET', headers: authHeaders(provider, key) }, VERIFY_TIMEOUT_MS);
+      if (!keyResp.ok) return { ok: false, error: friendlyError(provider, keyResp.status, 'verify') };
+    } catch (err) {
+      if (err.name === 'AbortError') return { ok: false, error: 'Connection timed out while verifying the key.' };
+      return { ok: false, error: 'Could not connect to OpenRouter. Check your internet connection.' };
+    }
   }
   let resp;
   try {
@@ -197,6 +218,18 @@ function extractModelIds(provider, body) {
       });
   }
 
+  if (provider === 'openrouter') {
+    const list = Array.isArray(body.data) ? body.data : [];
+    const textOut = (m) => !m.architecture?.output_modalities || m.architecture.output_modalities.includes('text');
+    const isFree = (m) => /:free$/.test(m.id) || (m.pricing && Number(m.pricing.prompt) === 0 && Number(m.pricing.completion) === 0);
+    const popular = /^(openai\/gpt-4o|anthropic\/claude|google\/gemini|meta-llama\/llama-3\.3|deepseek|mistralai\/mistral|qwen)/;
+    return list
+      .filter(m => typeof m.id === 'string' && textOut(m) && !/embed|image|audio|tts|moderation/i.test(m.id))
+      .sort((a, b) => (isFree(b) - isFree(a)) || (popular.test(b.id) - popular.test(a.id)) || a.id.localeCompare(b.id))
+      .map(m => m.id)
+      .slice(0, 300);
+  }
+
   return [];
 }
 
@@ -208,6 +241,7 @@ function preferredDefault(provider, models) {
     gemini: ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.7-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite', 'gemini-pro-latest'],
     openai: ['gpt-4o', 'gpt-4.1', 'gpt-4o-mini', 'gpt-5', 'gpt-4'],
     groq:   ['llama-3.3-70b-versatile', 'llama-3.1-70b-versatile', 'llama3-70b-8192', 'mixtral-8x7b-32768'],
+    openrouter: ['openai/gpt-4o-mini', 'google/gemini-2.5-flash', 'anthropic/claude-sonnet-4.5', 'meta-llama/llama-3.3-70b-instruct:free'],
   };
   for (const fb of (fallbacks[provider] || [])) {
     if (models.includes(fb)) return fb;
@@ -275,8 +309,8 @@ async function callGemini({ model, apiKey, systemPrompt, contextText, userPrompt
 // ── OpenAI-compatible (OpenAI + Groq) ───────────────────────────────────────
 async function callOpenAICompat({ provider, model, apiKey, systemPrompt, contextText, userPrompt, signal }) {
   const isReasoningModel = /^o[134]/.test(model);
-  // Groq doesn't support json_schema response_format for all models — use json_object instead
-  const isGroq = provider === 'groq';
+  // Groq and OpenRouter don't support json_schema for every model — use json_object instead
+  const isGroq = provider === 'groq' || provider === 'openrouter';
 
   let messages, responseFormat;
 

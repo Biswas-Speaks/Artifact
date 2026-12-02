@@ -219,7 +219,9 @@ test('OAuth metadata and token endpoint reject unauthenticated clients', async (
 test('every token-reachable endpoint is a documented tool with exactly one scope', () => {
   const { tools, SCOPES, scopeFor } = require('../server/services/integration-schema');
   const id = '22222222-2222-4222-8222-222222222222';
+  const PUBLIC_TOOLS = ['get_help']; // read-only public help, no user data
   for (const t of tools) {
+    if (PUBLIC_TOOLS.includes(t.name)) { assert.equal(t.scope, null); assert.equal(t.method, 'GET'); continue; }
     assert.ok(SCOPES[t.scope], `${t.name} has unknown scope ${t.scope}`);
     assert.equal(scopeFor(t.method, t.path.replace('{id}', id)), t.scope, t.name);
   }

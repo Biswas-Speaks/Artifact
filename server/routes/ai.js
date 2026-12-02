@@ -1,4 +1,5 @@
 'use strict';
+const crypto = require('crypto');
 const { limitError } = require('../services/limits');
 const { q, transaction } = require('../db');
 const C = require('../config');
@@ -75,7 +76,7 @@ router.get('/ai/settings', requireDB, requireAuth, wrap(async (req, res) => {
 router.post('/ai/verify', requireDB, requireAuth, aiVerifyLimiter, wrap(async (req, res) => {
   const { provider, apiKey } = req.body || {};
   if (!provider || !apiKey) return badRequest(res, 'provider and apiKey are required');
-  if (!['gemini', 'openai', 'groq'].includes(provider)) return badRequest(res, 'provider must be "gemini", "openai", or "groq"');
+  if (!['gemini', 'openai', 'groq', 'openrouter'].includes(provider)) return badRequest(res, 'provider must be "gemini", "openai", "groq" or "openrouter"');
 
   const key = String(apiKey).trim();
   if (key.length < 10) return badRequest(res, 'API key looks too short');
@@ -93,7 +94,7 @@ router.post('/ai/verify', requireDB, requireAuth, aiVerifyLimiter, wrap(async (r
 router.put('/ai/settings', requireDB, requireAuth, aiVerifyLimiter, wrap(async (req, res) => {
   const { provider, apiKey, model } = req.body || {};
   if (!provider || !apiKey || !model) return badRequest(res, 'provider, apiKey and model are required');
-  if (!['gemini', 'openai', 'groq'].includes(provider)) return badRequest(res, 'provider must be "gemini", "openai", or "groq"');
+  if (!['gemini', 'openai', 'groq', 'openrouter'].includes(provider)) return badRequest(res, 'provider must be "gemini", "openai", "groq" or "openrouter"');
 
   const key = String(apiKey).trim();
   if (key.length < 10) return badRequest(res, 'API key looks too short');
@@ -181,6 +182,77 @@ router.post('/ai/recheck', requireDB, requireAuth, aiVerifyLimiter, wrap(async (
 
   if (!result.ok) return badRequest(res, result.error, 422);
   res.json({ ok: true, status: 'verified', models: result.models });
+}));
+
+// ══════════════════════════════════════════════════════════════════
+//  SIGN IN WITH OPENROUTER (OAuth PKCE) — no key to copy or paste
+// ══════════════════════════════════════════════════════════════════
+// 1. start: create a one-time state + PKCE verifier for this user, return the
+//    openrouter.ai/auth URL. 2. OpenRouter redirects to /ai/openrouter/callback
+//    with ?code&state. 3. finish: same user + unexpired state → exchange the code
+//    for the user's own key (billed to their OpenRouter credit), verify it, and
+//    store it encrypted like any other provider key.
+
+const OPENROUTER_AUTH = 'https://openrouter.ai/auth';
+const OPENROUTER_EXCHANGE = 'https://openrouter.ai/api/v1/auth/keys';
+const b64url = (buf) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const sha256hex = (v) => crypto.createHash('sha256').update(v).digest('hex');
+
+router.post('/ai/openrouter/start', requireDB, requireAuth, aiVerifyLimiter, wrap(async (req, res) => {
+  if (req.apiToken) return badRequest(res, 'Sign in to the app to connect OpenRouter', 403);
+  const state = crypto.randomBytes(24).toString('hex');
+  const verifier = b64url(crypto.randomBytes(48));
+  const challenge = b64url(crypto.createHash('sha256').update(verifier).digest());
+  await q(`DELETE FROM openrouter_oauth WHERE user_id=$1 OR expires_at < now()`, [req.uid]);
+  await q(`INSERT INTO openrouter_oauth (state_hash,user_id,verifier,expires_at) VALUES ($1,$2,$3,now()+INTERVAL '10 minutes')`,
+    [sha256hex(state), req.uid, verifier]);
+  const url = new URL(OPENROUTER_AUTH);
+  url.searchParams.set('callback_url', `${C.SITE_URL}/ai/openrouter/callback`);
+  url.searchParams.set('code_challenge', challenge);
+  url.searchParams.set('code_challenge_method', 'S256');
+  url.searchParams.set('state', state);
+  url.searchParams.set('key_label', 'Biswa Artifacts');
+  res.set('Cache-Control', 'no-store').json({ url: url.toString() });
+}));
+
+router.post('/ai/openrouter/finish', requireDB, requireAuth, aiVerifyLimiter, wrap(async (req, res) => {
+  if (req.apiToken) return badRequest(res, 'Sign in to the app to connect OpenRouter', 403);
+  const { code, state } = req.body || {};
+  if (typeof code !== 'string' || !code || code.length > 2000 || typeof state !== 'string' || !/^[a-f0-9]{48}$/.test(state)) {
+    return badRequest(res, 'The sign-in link is incomplete. Start again from AI Settings.');
+  }
+  // Single use, same user, not expired.
+  const { rows } = await q(`DELETE FROM openrouter_oauth WHERE state_hash=$1 AND user_id=$2 AND expires_at>now() RETURNING verifier`,
+    [sha256hex(state), req.uid]);
+  if (!rows[0]) return badRequest(res, 'This sign-in expired or was started in another account. Start again from AI Settings.', 409);
+
+  let key;
+  try {
+    const r = await fetch(OPENROUTER_EXCHANGE, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(20_000),
+      body: JSON.stringify({ code, code_verifier: rows[0].verifier, code_challenge_method: 'S256' }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || typeof d.key !== 'string') {
+      return badRequest(res, r.status === 403 ? 'OpenRouter did not accept the sign-in (it may have expired). Try again.' : `OpenRouter sign-in failed (HTTP ${r.status}).`, 502);
+    }
+    key = d.key;
+  } catch {
+    return badRequest(res, 'Could not reach OpenRouter. Try again shortly.', 502);
+  }
+
+  const result = await verifyKey('openrouter', key);
+  if (!result.ok) return badRequest(res, result.error, 422);
+  const model = result.default;
+  const enc = encryptKey(key);
+  await q(`
+    INSERT INTO user_ai_settings (user_id,provider,model,key_cipher,key_iv,key_tag,key_last4,key_version,status,verified_at,updated_at)
+    VALUES ($1,'openrouter',$2,$3,$4,$5,$6,$7,'verified',now(),now())
+    ON CONFLICT (user_id) DO UPDATE SET provider='openrouter', model=EXCLUDED.model,
+      key_cipher=EXCLUDED.key_cipher, key_iv=EXCLUDED.key_iv, key_tag=EXCLUDED.key_tag, key_last4=EXCLUDED.key_last4,
+      key_version=EXCLUDED.key_version, status='verified', verified_at=now(), updated_at=now()
+  `, [req.uid, model, enc.cipher, enc.iv, enc.tag, keyLast4(key), enc.version]);
+  res.set('Cache-Control', 'no-store').json({ ok: true, provider: 'openrouter', model, models: result.models.slice(0, 100) });
 }));
 
 /**

@@ -18,7 +18,7 @@ function PrivacyPage() {
             <li>Account: username, email address, password (stored only as a bcrypt hash) and your full name.</li>
             <li>Optional profile details: picture, about text, phone number, company, location and website. Your <B>phone number is visible only to you</B> and our support team.</li>
             <li>Your work: artifacts (pages, styles, scripts), versions, diagrams, notes, images, files, comments and collaborator invitations.</li>
-            <li>AI provider keys you add (Gemini, OpenAI, Groq), stored <B>encrypted with AES-256-GCM</B>.</li>
+            <li>AI provider keys you add or connect (Gemini, OpenAI, Groq, OpenRouter), stored <B>encrypted with AES-256-GCM</B>.</li>
             <li>Messages you send us through the contact form or by email.</li>
           </Ul>
           <p><B>Created as you use the Service:</B></p>
@@ -54,7 +54,7 @@ function PrivacyPage() {
             <li><B>Cloudinary</B>: image storage and delivery</li>
             <li><B>Google (Gmail)</B>: sending service emails</li>
             <li><B>Razorpay</B>: payments</li>
-            <li><B>AI providers you choose</B> (Google Gemini, OpenAI, Groq): only the prompt and page content you send when you use an AI feature, with your own key</li>
+            <li><B>AI providers you choose</B> (Google Gemini, OpenAI, Groq, OpenRouter): only the prompt and page content you send when you use an AI feature, with your own key</li>
             <li><B>APIs you connect with Secret Proxy</B>: the requests your published site sends through the proxy, with the key you chose. Visitors' cookies and sign-in details are never forwarded.</li>
           </Ul>
           <p>Some providers may process data outside India. We may also disclose data when Indian law requires it, or to protect people from serious harm.</p>

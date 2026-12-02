@@ -108,7 +108,18 @@ Decisions (owner approved the plan; unanswered questions use the recommended opt
   - Bug caught in the browser: in the Rich editor, text on a dark page colour stayed dark because BlockSuite sets its colour variables on each block; overridden at block level.
   - Decisions on the open questions: slides split at top headings **and** `---`; drawings are **not** saved unless you click "Save drawing to notebook".
   - Not checked: Firefox and Safari (only Chromium is available on this host), real Teams/Meet/Zoom window sharing, Document PiP in a real Chrome window (headless can't open it).
-- [ ] **Phase 9 — Help Center** (next): connect guides, connection checker, copy-ready system + MCP prompts, OpenRouter sign-in
+- [x] **Phase 9 — Help Center** (2026-12-02): public `/help/connect-ai`, linked from the footer, the Connect panel ("Need help?") and AI Settings.
+  - [x] Guides for Claude (web/desktop), Claude Code (copyable `claude mcp add` command), ChatGPT and other MCP apps, showing this site's connector URL; warns when the site isn't HTTPS.
+  - [x] "Test my connection": browser checks (sign-in discovery, `/mcp` answers 401 with `resource_metadata`) plus, when signed in, `GET /api/help/check` (email verified, HTTPS, each connected app with last use, missing write/publish permissions, full plan limits), each with a plain fix.
+  - [x] Troubleshooting FAQ (9 items, deep-linkable by `#id`), copy-ready connection-check prompt, system prompt (the AI instructions) and 5 starter prompts with "Open in Claude / ChatGPT" links.
+  - [x] "Still stuck?" form → contact inbox under the new topic "Connecting an AI assistant", with the test results attached (no tokens or secrets).
+  - [x] MCP `get_help` tool (public, read-only, available to every connection whatever its scopes; GET tool args now pass as query parameters on hosted and stdio MCP). Content lives in one place: `server/services/help-content.js`.
+  - [x] **Sign in with OpenRouter** (OAuth PKCE S256): `POST /api/ai/openrouter/start` stores a hashed one-time state + verifier per user (10 min, table `openrouter_oauth`), `/ai/openrouter/callback` page → `POST /api/ai/openrouter/finish` (same user, single use, cookie session only) swaps the code for the user's own key, verifies it via `GET /api/v1/key` and stores it encrypted like other keys. OpenRouter is also a normal paste-a-key provider. Privacy and Terms pages list it.
+  - [x] Tests: e2e scenario "help center" (public content, 401 when signed out, checks before/after connecting an app, `get_help` over MCP with a read-only connection, OpenRouter start URL/S256/state format, another user can't finish someone's sign-in, API tokens refused).
+  - Evidence: `npm run check` passed (77 unit tests, typecheck, build); `npm run test:e2e` **29/29** on the disposable `biswa_verify` database; headless Chromium screenshots of the help page (signed out, signed in with the check run, 390 px phone) and AI Settings, no page errors.
+  - CI fixed the same day: the e2e step now sets `E2E_WEBHOOK_SECRET`/`RAZORPAY_WEBHOOK_SECRET` and `LIFECYCLE_PURGE=true` on the throwaway CI database (CI had failed since phases 4–7); run on `main` is green.
+  - Note for local runs: start the test server with `GMAIL_USER=` and `GMAIL_APP_PASSWORD=` set empty, otherwise it reads the dev `.env` and tries to send real email (Gmail then rate-limits and the lifecycle test fails).
+  - Not checked: a real OpenRouter sign-in (needs an OpenRouter account and a public callback URL); the code exchange follows OpenRouter's published PKCE docs.
 - [ ] **Phase 10 — PWA** + full mobile pass (360/390 px)
 - [ ] **Extras:** coupons, account deletion + data export, admin audit log, cookie notice
 

@@ -967,6 +967,7 @@ require('./routes/contact')(router, { q, requireDB, requireAuth, requireAdmin, r
 require('./routes/visitors')(router, { q, requireDB, requireAuth, requireAdmin, requireUUID, wrap });
 require('./routes/proxy')(router, { q, requireDB, requireAuth, requireUUID, wrap });
 require('./routes/tokens')(router, { q, transaction, requireDB, requireAuth, requireUUID, wrap });
+require('./routes/help')(router, { q, requireDB, requireAuth, wrap });
 require('./routes/oauth').registerApi(router, { requireDB, requireAuth, requireVerified, wrap });
 
 require('./routes/library')(router, { q, transaction, requireDB, requireAuth, requireAdmin, requireUUID, wrap, encryptKey, decryptKey, UUID_RE, getEntitlements });

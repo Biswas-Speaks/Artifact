@@ -50,6 +50,8 @@ const SCOPES = Object.freeze({
 
 //   name, method, path, scope, description, properties, required
 const definitions = [
+  // scope null = available to every connection (public, read-only help content).
+  ['get_help', 'GET', '/api/help', null, 'Troubleshooting help for connecting to Biswa: setup steps for Claude/ChatGPT/other apps, fixes for common errors, and ready-made prompts. Use when a call fails or the user is stuck.', { topic: { type: 'string', description: 'Optional: claude, claude-code, chatgpt, other, permission, limit, sign-in-loop, verify-email, prompts…' } }],
   ['get_usage', 'GET', '/api/usage', 'artifacts:read', 'Show your plan, usage and limits (artifacts, live sites, diagrams, storage). Check before creating many items.', {}],
 
   ['list_artifacts', 'GET', '/api/artifacts', 'artifacts:read', 'List your artifacts and ones shared with you, with publish status and quota.', {}],
@@ -130,7 +132,7 @@ function openapi(origin) {
     const required = tool.inputSchema.required.filter(k => k !== 'id');
     const operation = {
       operationId: tool.name, summary: tool.annotations.title, description: `${tool.description} (scope: ${tool.scope})`,
-      security: [{ bearerAuth: [] }, { oauth2: [tool.scope] }],
+      security: tool.scope ? [{ bearerAuth: [] }, { oauth2: [tool.scope] }] : [],
       'x-openai-isConsequential': tool.method !== 'GET',
       responses: {
         '200': { description: 'Successful JSON response', content: { 'application/json': { schema: { type: 'object', additionalProperties: true } } } },
