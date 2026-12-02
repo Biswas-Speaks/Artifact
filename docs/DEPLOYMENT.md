@@ -22,6 +22,12 @@ deploy of this build (2026-12 hardening release).
   dashboard webhook secret. Webhook URL: `https://<domain>/api/subscriptions/webhook`.
   Enable the events **payment.captured**, **payment.failed** and
   **refund.processed** (failed attempts and refunds then show in Billing).
+- Plan expiry runs inside the server every hour (one instance at a time, via a
+  PostgreSQL advisory lock): 5-day grace → sites above the limit go offline →
+  extra artifacts archived 10 days later → deleted 90 days after that. Reminder
+  emails go out 7/3/1 days before a plan ends. Tune with `LIFECYCLE_*` (see
+  `.env.example`). Without Gmail credentials emails are printed to the log as
+  `[mail:dev]`. Admin → Archive shows the log, recovers or deletes archived work.
 - Optional: `OAUTH_CLIENTS` (see `docs/AI-INTEGRATION.md`), Turnstile keys (both or
   neither), R2 and Cloudinary credentials (storage returns 503 until set).
 

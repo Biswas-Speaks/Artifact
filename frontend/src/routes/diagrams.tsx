@@ -1,4 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { BrandLoader } from "@/components/loading/BrandLoader";
+import { PageLoader } from "@/components/loading/BrandLoader";
 import { EmptyState } from '@/components/svg';
 import { useEffect, useState } from "react";
 import { Loader2, Plus, Share2, Trash2, Workflow } from "lucide-react";
@@ -98,7 +100,7 @@ function DiagramsPage() {
     } catch { setError("Failed to delete diagram. Please retry."); }
   };
 
-  if (loading || !user) return null;
+  if (loading || !user) return <PageLoader />;
 
   return (
     <StudioShell view="diagrams">
@@ -150,9 +152,7 @@ function DiagramsPage() {
       {/* Diagram grid */}
       <div className="mt-8">
         {fetching ? (
-          <div className="flex justify-center py-20">
-            <Loader2 className="animate-spin text-muted-foreground" size={28} />
-          </div>
+          <BrandLoader className="py-20" messages={["Loading your diagrams…", "Almost there…"]} />
         ) : diagrams.length === 0 ? (
           <EmptyState scene="diagrams" title="No diagrams yet"
             action={<Button onClick={() => void createDiagram()} disabled={creating}><Plus size={14} /> Create your first diagram</Button>}>

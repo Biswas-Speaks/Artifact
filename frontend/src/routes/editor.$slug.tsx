@@ -1,4 +1,5 @@
 import { CollaborationPanel } from '@/components/CollaborationPanel';
+import { AiThinking, BrandLoader, LaunchIcon } from "@/components/loading/BrandLoader";
 import { request } from '@/lib/api';
 import { siteHost, siteUrl, useSiteConfig } from '@/lib/site';
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -899,10 +900,7 @@ function Editor() {
 
                   {aiGenerating && (
                     <div className="flex justify-start">
-                      <div className="flex items-center gap-2 rounded-xl bg-secondary/60 px-3 py-2 text-xs text-muted-foreground">
-                        <Loader2 size={12} className="animate-spin" />
-                        Generating…
-                      </div>
+                      <AiThinking steps={['Reading your page', 'Planning the changes', 'Writing HTML & CSS', 'Polishing the details', 'Almost done']} />
                     </div>
                   )}
 
@@ -1014,7 +1012,7 @@ function Editor() {
                 className={`flex-1 ${isPublished ? "bg-amber-500 text-black hover:bg-amber-400" : ""}`}
                 disabled={publishing || !pubSubdomain || (subdomainCheck.available === false && a.subdomain !== pubSubdomain)}
                 onClick={() => void doPublish()}>
-                {publishing ? "Publishing…" : isPublished ? <><RefreshCw size={14} /> Publish update</> : <><Globe size={14} /> Publish</>}
+                {publishing ? <><LaunchIcon /> Publishing…</> : isPublished ? <><RefreshCw size={14} /> Publish update</> : <><Globe size={14} /> Publish</>}
               </Button>
             </div>
           </div>
@@ -1030,7 +1028,7 @@ function Editor() {
           <DialogDescription>Restore a previous version into your draft (current draft is saved first).</DialogDescription>
           <div className="mt-2 max-h-96 space-y-2 overflow-y-auto">
             {versionsLoading ? (
-              <div className="flex justify-center py-8"><Loader2 className="animate-spin text-accent" size={24} /></div>
+              <BrandLoader className="py-8" size={44} messages={["Loading version history…"]} />
             ) : versions.length === 0 ? (
               <p className="py-6 text-center text-sm text-muted-foreground">No saved versions yet.</p>
             ) : versions.map(v => (

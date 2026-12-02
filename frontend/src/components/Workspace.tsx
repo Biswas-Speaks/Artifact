@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { LaunchIcon } from '@/components/loading/BrandLoader';
 import { EmptyState } from '@/components/svg';
 import { ArtifactThumb } from '@/components/svg/ArtifactThumb';
 import { siteHost, siteUrl, useSiteConfig } from '@/lib/site';
@@ -28,6 +29,8 @@ interface ArtifactItem {
   updated_at: string;
   published_at: string | null;
   has_changes: boolean;
+  keep_online?: boolean;
+  offline_by_plan?: boolean;
 }
 
 interface QuotaInfo {
@@ -653,6 +656,14 @@ export function Workspace({ view }: { view: WorkspaceView }) {
                       }`}>
                         {item.review_status === 'pending' ? 'Under review' : item.status}
                       </span>
+                      {item.offline_by_plan && (
+                        <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-600 dark:text-amber-400" title="Taken offline when the plan ended. Renew to bring it back.">
+                          Offline · plan ended
+                        </span>
+                      )}
+                      {item.keep_online && (
+                        <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] text-muted-foreground" title="Stays online first and is archived last">Pinned</span>
+                      )}
                       {item.locked && (
                         <span className="flex items-center gap-0.5 rounded-full bg-secondary px-2 py-0.5 text-[11px] text-muted-foreground">
                           <Lock size={9} /> Locked
@@ -844,7 +855,7 @@ export function Workspace({ view }: { view: WorkspaceView }) {
                 onClick={() => void doPublish()}
               >
                 {publishing
-                  ? 'Publishing…'
+                  ? <><LaunchIcon /> Publishing…</>
                   : isAlreadyPublished
                   ? <><RefreshCw size={14} /> Publish update</>
                   : <><Globe size={14} /> Publish</>

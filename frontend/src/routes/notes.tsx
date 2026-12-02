@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
+import { BrandLoader } from "@/components/loading/BrandLoader";
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ExternalLink, Globe, Lock, Plus, Search, Settings2, Trash2 } from 'lucide-react';
 import { renderMarkdown } from '@shared/markdown.mjs';
@@ -157,7 +158,7 @@ function Notes() {
   const words = useMemo(() => (note?.body.trim() ? note.body.trim().split(/\s+/).length : 0), [note?.body]);
   const visible = items.filter(n => n.title.toLowerCase().includes(query.toLowerCase()));
 
-  if (loading) return <StudioShell view="notes"><p className="py-20 text-center text-muted-foreground">Loading…</p></StudioShell>;
+  if (loading) return <StudioShell view="notes"><BrandLoader className="py-20" messages={["Opening your notebooks…", "Almost there…"]} /></StudioShell>;
   if (!user) return <div className="px-6 py-28"><Link to="/login" className="underline">Sign in to open your private workspace</Link></div>;
 
   return (

@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { PageLoader } from "@/components/loading/BrandLoader";
 import { EmptyState } from '@/components/svg';
 import { useEffect, useState } from "react";
 import {
@@ -359,7 +360,7 @@ function SecretsPage() {
     }
   };
 
-  if (loading || !user) return null;
+  if (loading || !user) return <PageLoader />;
 
   return (
     <StudioShell view="secrets">

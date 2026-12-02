@@ -4,6 +4,7 @@
  * Keys are encrypted server-side (AES-256-GCM) and never returned after saving.
  */
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { PageLoader } from "@/components/loading/BrandLoader";
 import { useEffect, useState } from "react";
 import {
   AlertCircle, Bot, Check, ChevronDown, Eye, EyeOff,
@@ -265,7 +266,7 @@ export default function AISettingsPage() {
     setApiKey("");
   };
 
-  if (loading || !user) return null;
+  if (loading || !user) return <PageLoader />;
 
   const isConnected = settings?.connected && settings.status === "verified";
   const activeCfg   = PROVIDERS[provider];

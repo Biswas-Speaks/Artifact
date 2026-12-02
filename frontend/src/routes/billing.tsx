@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/lib/auth';
 import { BILLING_CHANGED, rupees, startCheckout } from '@/lib/checkout';
 import { useAddons, type Addon } from '@/components/billing/useAddons';
+import { ExportButton } from '@/components/billing/LifecycleBanner';
 
 export const Route = createFileRoute('/billing')({ component: BillingPage });
 
@@ -19,7 +20,7 @@ interface Txn {
 interface UserAddon { id: string; addon_id: string; name: string; grants: Record<string, number>; status: string; starts_at: string; expires_at: string; current: boolean; gifted: boolean }
 interface Billing {
   plan: { id: string; name: string; price: number };
-  active: boolean; expiresAt: string | null; daysLeft: number | null;
+  active: boolean; expiresAt: string | null; daysLeft: number | null; inGrace: boolean; graceEndsAt: string | null;
   limits: Record<string, number>; bonus: Record<string, number>;
   addons: UserAddon[]; transactions: Txn[];
 }
@@ -112,7 +113,11 @@ function BillingPage() {
                 <p className="mt-1 flex items-center gap-2 font-display text-2xl font-semibold">
                   <Crown size={20} className={data.active ? 'text-accent' : 'text-muted-foreground'} /> {data.plan.name}
                 </p>
-                {data.active ? (
+                {data.inGrace ? (
+                  <p className="mt-1 flex items-center gap-1.5 text-sm text-amber-600 dark:text-amber-400">
+                    <CalendarClock size={14} /> Ended {date(data.expiresAt)} · grace period until {date(data.graceEndsAt)}
+                  </p>
+                ) : data.active ? (
                   <p className={`mt-1 flex items-center gap-1.5 text-sm ${soon ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'}`}>
                     <CalendarClock size={14} /> Ends {date(data.expiresAt)} · {data.daysLeft} day{data.daysLeft === 1 ? '' : 's'} left
                   </p>
@@ -127,7 +132,11 @@ function BillingPage() {
                 <Button onClick={() => void navigate({ to: '/pricing' })}>{data.active ? 'Renew or change plan' : 'Upgrade plan'}</Button>
               </div>
             </div>
-            <p className="mt-4 text-xs text-muted-foreground">Plans don’t renew automatically. We email you before yours ends.</p>
+            <p className="mt-4 text-xs text-muted-foreground">
+              Plans don’t renew automatically. We email you 7, 3 and 1 day before yours ends. After it ends you get a 5-day grace period;
+              then sites above the free limit go offline, and extra artifacts are archived 10 days later (kept for 90 days, restored when you renew).
+            </p>
+            <div className="mt-3"><ExportButton /></div>
           </section>
 
           {/* Add-ons */}

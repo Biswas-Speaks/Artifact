@@ -10,11 +10,21 @@ import { Nav } from "../components/Nav";
 import { Footer } from "../components/Footer";
 import { AuthProvider } from "../lib/auth";
 import { LimitReachedDialog } from "../components/billing/LimitReachedDialog";
+import { TopProgress } from "../components/loading/TopProgress";
 
 function NotFoundComponent() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
+        <svg viewBox="0 0 220 160" className="mx-auto mb-2 w-56" aria-hidden="true" fill="none">
+          <circle cx="110" cy="82" r="34" fill="color-mix(in srgb, var(--accent) 20%, transparent)" stroke="var(--accent)" strokeWidth="3" />
+          <ellipse cx="110" cy="82" rx="62" ry="16" stroke="#e84fb0" strokeWidth="3" strokeDasharray="6 8" />
+          <g className="bl-orbit" style={{ transformOrigin: "110px 82px", animationDuration: "5s" }}>
+            <circle cx="48" cy="82" r="6" fill="#f59e0b" />
+          </g>
+          <path className="limit-spark" d="M176 26 l3 7 7 3 -7 3 -3 7 -3 -7 -7 -3 7 -3z" fill="#e84fb0" />
+          <path className="limit-spark" d="M36 118 l2 5 5 2 -5 2 -2 5 -2 -5 -5 -2 5 -2z" fill="var(--accent)" />
+        </svg>
         <h1 className="text-7xl font-bold text-foreground">404</h1>
         <h2 className="mt-4 text-xl font-semibold text-foreground">Page not found</h2>
         <p className="mt-2 text-sm text-muted-foreground">
@@ -71,6 +81,7 @@ function RootComponent() {
 
   return (
     <AuthProvider>
+      <TopProgress />
       {!isEditor && <Nav />}
       <main>
         <Outlet />

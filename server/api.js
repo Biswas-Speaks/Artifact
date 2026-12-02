@@ -28,6 +28,7 @@ const rateLimit  = require('express-rate-limit');
 const { q, isReady, transaction } = require('./db');
 const C                          = require('./config');
 const { limitError, errorExtras } = require('./services/limits');
+const { lifecycleStatus } = require('./services/lifecycle');
 const { getEntitlements } = require('./entitlements');
 const { artifactAccess } = require('./services/artifact-access');
 const { userWrite } = require('./middleware/user-write');
@@ -84,10 +85,11 @@ const requireVerified = wrap(async (req, res, next) => {
 
 // ── Rate limiters ───────────────────────────────────────────────────────────
 
-const makeLimit = (windowMs, limit, msg) => rateLimit({
+const clientIp = (req) => req.headers['cf-connecting-ip'] || req.ip;
+const makeLimit = (windowMs, limit, msg, keyGenerator = clientIp) => rateLimit({
   windowMs, limit,
   standardHeaders: true, legacyHeaders: false, validate: false,
-  keyGenerator: (req) => req.headers['cf-connecting-ip'] || req.ip,
+  keyGenerator,
   message: { error: msg || 'Too many attempts. Try again later.' },
 });
 
@@ -95,7 +97,8 @@ const authLimiter         = makeLimit(15 * 60 * 1000, 40);
 const reportLimiter       = makeLimit(60 * 60 * 1000, 5,  'Too many reports from this IP. Try later.');
 const resendLimiter       = makeLimit(60 * 60 * 1000, 3,  'Too many resend requests. Try later.');
 const subdomainCheckLimit = makeLimit(60 * 1000,       60, 'Too many checks. Slow down.');
-const publishLimiter      = makeLimit(60 * 1000,       10, 'Too many publish requests. Try later.');
+// Per account (publishing needs sign-in), so people behind one network don't block each other.
+const publishLimiter      = makeLimit(60 * 1000,       10, 'Too many publish requests. Try later.', req => 'u:' + (req.uid || clientIp(req)));
 const aiVerifyLimiter     = makeLimit(60 * 1000,       10, 'Too many AI verify attempts. Try later.');
 
 // ── Draft hash ──────────────────────────────────────────────────────────────
@@ -318,7 +321,7 @@ router.post('/auth/resend-verification', requireDB, requireAuth, resendLimiter, 
 const ARTIFACT_COLS = `
   id, name, type, subdomain, status, review_status,
   (pw_hash IS NOT NULL) AS locked,
-  updated_at, published_at,
+  updated_at, published_at, keep_online, (lifecycle_unpublished_at IS NOT NULL AND status='draft') AS offline_by_plan,
   CASE WHEN draft_hash IS DISTINCT FROM live_hash THEN true ELSE false END AS has_changes
 `;
 
@@ -443,7 +446,7 @@ router.post('/artifacts/:id/publish', requireDB, requireAuth, requireVerified, p
       `UPDATE artifacts SET subdomain=$1,status=$2,review_status=$3,pw_hash=$4,
               live_pages=pages,live_css=css,live_js=js,live_hash=draft_hash,
               published_at=CASE WHEN $2='published' THEN now() ELSE published_at END,
-              updated_at=now()
+              lifecycle_unpublished_at=NULL,updated_at=now()
        WHERE id=$5 AND user_id=$6`,
       [sub, newStatus, newReviewStatus, pwHash, req.params.id, req.uid]
     );
@@ -467,7 +470,8 @@ router.post('/artifacts/:id/publish', requireDB, requireAuth, requireVerified, p
 
 router.post('/artifacts/:id/unpublish', requireDB, requireAuth, requireUUID, wrap(async (req, res) => {
   await artifactAccess(req.params.id, req.uid, 'owner');
-  await q(`UPDATE artifacts SET status='draft',review_status='approved' WHERE id=$1 AND user_id=$2`, [req.params.id, req.uid]);
+  // A deliberate unpublish is never undone by the plan lifecycle.
+  await q(`UPDATE artifacts SET status='draft',review_status='approved',lifecycle_unpublished_at=NULL WHERE id=$1 AND user_id=$2`, [req.params.id, req.uid]);
   res.json({ ok: true });
 }));
 
@@ -602,7 +606,7 @@ router.get('/usage', requireDB, requireAuth, wrap(async (req, res) => {
   const used = counts.rows[0];
   const { limits, planId, active } = entitlement;
   res.json({
-    plan:      { id: planId, active },
+    plan:      { id: planId, active, inGrace: entitlement.inGrace, graceEndsAt: entitlement.graceEndsAt, expiresAt: entitlement.expiresAt },
     published: { used: used.published, max: limits.published },
     artifacts: { used: used.artifacts, max: limits.artifacts },
     diagrams:  { used: used.diagrams,  max: limits.diagrams },
@@ -610,6 +614,7 @@ router.get('/usage', requireDB, requireAuth, wrap(async (req, res) => {
     files:     { usedBytes: Number(used.file_bytes), maxBytes: limits.fileMB * 1024 * 1024 },
     limits,
     passwordSharing: entitlement.passwordSharing,
+    lifecycle: await lifecycleStatus(req.uid, entitlement),
   });
 }));
 
@@ -902,6 +907,7 @@ router.post('/report', requireDB, reportLimiter, wrap(async (req, res) => {
 }));
 
 require('./routes/notes')(router, { q, transaction, requireDB, requireAuth, requireUUID, requireVerified, wrap });
+require('./routes/lifecycle')(router, { q, transaction, requireDB, requireAuth, requireAdmin, requireUUID, wrap });
 require('./routes/tokens')(router, { q, transaction, requireDB, requireAuth, requireUUID, wrap });
 require('./routes/oauth').registerApi(router, { requireDB, requireAuth, requireVerified, wrap });
 

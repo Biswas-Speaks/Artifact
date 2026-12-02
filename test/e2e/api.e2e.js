@@ -644,3 +644,102 @@ test('add-ons: limit error offers them; webhook failure, purchase, replay and re
   assert.equal((await bob.get('/api/subscriptions/billing')).body.transactions.some(x => x.order_id === orderId), false);
   assert.equal((await erin.get('/api/subscriptions/admin/payments')).status, 403);
 });
+
+test('plan expiry: grace, sites offline, archive, export, renewal restores, admin recover, purge', async () => {
+  const boss = await signup('boss');
+  await db.query("UPDATE users SET role='admin',is_admin=TRUE WHERE id=$1", [boss.id]);
+  const frank = await signup('hank');
+  const free = (await client().get('/api/subscriptions/plans')).body.plans.find(p => p.id === 'free');
+  const sweep = async () => { const r = await boss.post('/api/admin/lifecycle/run'); assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body.summary; };
+  const owned = async () => (await frank.get('/api/artifacts')).body.items;
+  const events = async () => (await db.query('SELECT action FROM lifecycle_events WHERE user_id=$1', [frank.id])).rows.map(r => r.action);
+
+  // On a paid plan: two more artifacts and one more live site than Free allows.
+  await grantPlan(frank.id, 'creator');
+  const ids = [];
+  for (let i = 0; i <= free.artifacts + 1; i++) ids.push((await frank.post('/api/artifacts', { name: `F${i}`, type: 'web' })).body.id);
+  const subs = [];
+  for (let i = 0; i <= free.published; i++) {
+    const sub = `hank${i}-${run}`.slice(0, 40);
+    assert.equal((await frank.post(`/api/artifacts/${ids[i]}/publish`, { subdomain: sub })).status, 200);
+    subs.push(sub);
+  }
+  assert.equal((await frank.patch(`/api/artifacts/${ids[0]}/keep`, { keep: true })).status, 200, 'oldest site marked keep');
+  assert.equal((await bob.patch(`/api/artifacts/${ids[0]}/keep`, { keep: false })).status, 404, 'only the owner');
+
+  // Plan ended yesterday: grace keeps everything working.
+  await db.query("UPDATE subscriptions SET current_period_end=now()-interval '1 day' WHERE user_id=$1 AND status='active'", [frank.id]);
+  let usage = (await frank.get('/api/usage')).body;
+  assert.equal(usage.plan.id, 'creator');
+  assert.equal(usage.lifecycle.inGrace, true);
+  assert.ok(usage.lifecycle.graceEndsAt);
+  await sweep();
+  assert.equal((await site(`${subs[1]}.localhost`)).status, 200, 'still online during grace');
+
+  // Grace over: the extra site goes offline (the "keep" one stays), archive is scheduled.
+  await db.query("UPDATE subscriptions SET current_period_end=now()-interval '6 days' WHERE user_id=$1 AND status='active'", [frank.id]);
+  await sweep();
+  assert.equal((await site(`${subs[0]}.localhost`)).status, 200, 'kept site stays online');
+  const offline = (await owned()).filter(a => a.offline_by_plan);
+  assert.equal(offline.length, 1);
+  const offlinePage = await site(`${offline[0].subdomain}.localhost`);
+  assert.equal(offlinePage.status, 404);
+  assert.match(offlinePage.body, /This site is offline/, 'animated offline page, not a generic 404');
+  usage = (await frank.get('/api/usage')).body;
+  assert.equal(usage.plan.id, 'free');
+  assert.equal(usage.published.used, free.published);
+  assert.equal(usage.lifecycle.offlineSites, 1);
+  assert.ok(usage.lifecycle.archiveAt, 'archive date shown');
+  const notices = (await db.query('SELECT kind FROM lifecycle_notices WHERE user_id=$1', [frank.id])).rows.map(r => r.kind);
+  for (const k of ['grace_started', 'unpublished', 'archive_scheduled']) assert.ok(notices.includes(k), k);
+
+  // 10 days later: the extra artifacts are archived and unreachable.
+  await db.query("UPDATE users SET over_artifacts_since=now()-interval '11 days' WHERE id=$1", [frank.id]);
+  await sweep();
+  assert.equal((await owned()).length, free.artifacts);
+  const { rows: arch } = await db.query('SELECT id FROM archived_artifacts WHERE user_id=$1', [frank.id]);
+  assert.equal(arch.length, 2);
+  assert.equal((await frank.get(`/api/artifacts/${arch[0].id}`)).status, 404);
+  const { rows: archSubs } = await db.query('SELECT subdomain FROM archived_artifacts WHERE user_id=$1 AND subdomain IS NOT NULL', [frank.id]);
+  if (archSubs[0]) assert.match((await site(`${archSubs[0].subdomain}.localhost`)).body, /has been archived/);
+  assert.match((await site(`nobody-${run}.localhost`)).body, /Nothing here yet/);
+  assert.equal((await frank.get('/api/usage')).body.lifecycle.archived.length, 2);
+  assert.equal((await frank.get('/api/usage')).body.lifecycle.archiveAt, null, 'nothing left to archive');
+
+  // Download all my work.
+  const zip = await fetch(BASE + '/api/export/all.zip', { headers: { cookie: frank.cookie } });
+  assert.equal(zip.status, 200);
+  assert.equal(zip.headers.get('content-type'), 'application/zip');
+  const buf = Buffer.from(await zip.arrayBuffer());
+  assert.equal(buf.subarray(0, 2).toString(), 'PK');
+  assert.ok(buf.includes(Buffer.from('README.txt')));
+
+  // Renewal restores the archived artifact and brings the offline site back.
+  assert.equal((await boss.patch(`/api/subscriptions/admin/${frank.id}/grant`, { planId: 'creator' })).status, 200);
+  assert.equal((await owned()).length, free.artifacts + 2);
+  assert.equal((await db.query('SELECT COUNT(*)::int AS n FROM archived_artifacts WHERE user_id=$1', [frank.id])).rows[0].n, 0);
+  for (const sub of subs) assert.equal((await site(`${sub}.localhost`)).status, 200, `${sub} back online`);
+  assert.equal((await frank.get('/api/usage')).body.lifecycle.offlineSites, 0);
+
+  // Expire again → archive 2 → admin recovers one (exempt from auto-archive) → the other is purged.
+  await db.query("UPDATE subscriptions SET current_period_end=now()-interval '6 days' WHERE user_id=$1 AND status='active'", [frank.id]);
+  await sweep();
+  await db.query("UPDATE users SET over_artifacts_since=now()-interval '11 days' WHERE id=$1", [frank.id]);
+  await sweep();
+  const list = (await boss.get(`/api/admin/archive?q=${frank.username}`)).body.archived;
+  assert.equal(list.length, 2);
+  assert.equal((await frank.get('/api/admin/archive')).status, 403);
+  assert.equal((await boss.post(`/api/admin/archive/${list[0].id}/recover`)).status, 200);
+  assert.equal((await owned()).length, free.artifacts + 1);
+  await db.query("UPDATE users SET over_artifacts_since=now()-interval '11 days' WHERE id=$1", [frank.id]);
+  await sweep();
+  assert.ok((await owned()).some(a => a.id === list[0].id), 'admin-recovered artifact is never auto-archived again');
+  assert.equal((await frank.get('/api/usage')).body.lifecycle.archiveAt, null, 'no archive date when nothing can be archived');
+  await db.query("UPDATE archived_artifacts SET purge_after=now()-interval '1 minute' WHERE user_id=$1", [frank.id]);
+  const summary = await sweep();
+  assert.ok(summary.purged >= 1);
+  assert.equal((await db.query('SELECT COUNT(*)::int AS n FROM archived_artifacts WHERE user_id=$1', [frank.id])).rows[0].n, 0);
+  const log = await events();
+  for (const a of ['archive_scheduled', 'unpublished', 'archived', 'restored', 'republished', 'purged']) assert.ok(log.includes(a), a);
+  assert.equal((await boss.get('/api/admin/lifecycle/events?q=purged')).body.events.length >= 1, true);
+});

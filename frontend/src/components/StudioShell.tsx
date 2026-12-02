@@ -8,6 +8,7 @@ import { BrandMark, UsageGauge } from '@/components/svg';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/lib/auth';
 import { useEffect, useState } from 'react';
+import { LifecycleBanner, type Lifecycle } from '@/components/billing/LifecycleBanner';
 
 // ── Usage (mirrors GET /api/usage) ───────────────────────────────────────
 interface UsageData {
@@ -17,6 +18,7 @@ interface UsageData {
   diagrams:   { used: number; max: number };
   images:     { used: number; max: number; usedBytes: number; maxBytes: number };
   files:      { usedBytes: number; maxBytes: number };
+  lifecycle?: Lifecycle;
 }
 
 function fmtBytes(bytes: number): string {
@@ -155,7 +157,10 @@ export function StudioShell({ view, children }: { view: string; children: ReactN
         </div>
       </aside>
 
-      <section className="studio-content min-w-0">{children}</section>
+      <section className="studio-content min-w-0">
+        <LifecycleBanner lifecycle={usage?.lifecycle} />
+        {children}
+      </section>
     </div>
   );
 }

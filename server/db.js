@@ -335,6 +335,37 @@ async function init() {
   await q(`CREATE INDEX IF NOT EXISTS user_addons_user_idx ON user_addons(user_id, expires_at DESC)`);
   await q(`CREATE UNIQUE INDEX IF NOT EXISTS user_addons_payment_idx ON user_addons(payment_id) WHERE payment_id IS NOT NULL`);
 
+  // ── Plan expiry lifecycle: keep choices, offline marks, archive, audit, notices ──
+  for (const sql of [
+    `ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS keep_online BOOLEAN NOT NULL DEFAULT FALSE`,
+    `ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS lifecycle_unpublished_at TIMESTAMPTZ`,
+    `ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS lifecycle_exempt BOOLEAN NOT NULL DEFAULT FALSE`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS over_artifacts_since TIMESTAMPTZ`,
+  ]) await q(sql);
+  // Archived artifacts leave the artifacts table entirely (no query can reach
+  // them by accident); the full row and its history are kept here until purge.
+  await q(`CREATE TABLE IF NOT EXISTS archived_artifacts (
+    id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL, subdomain TEXT, artifact JSONB NOT NULL,
+    versions JSONB NOT NULL DEFAULT '[]'::jsonb, collaborators JSONB NOT NULL DEFAULT '[]'::jsonb,
+    comments JSONB NOT NULL DEFAULT '[]'::jsonb, reason TEXT NOT NULL DEFAULT 'plan_expired',
+    archived_at TIMESTAMPTZ NOT NULL DEFAULT now(), purge_after TIMESTAMPTZ NOT NULL
+  )`);
+  await q(`CREATE INDEX IF NOT EXISTS archived_artifacts_user_idx ON archived_artifacts(user_id, archived_at DESC)`);
+  await q(`CREATE INDEX IF NOT EXISTS archived_artifacts_purge_idx ON archived_artifacts(purge_after)`);
+  await q(`CREATE TABLE IF NOT EXISTS lifecycle_events (
+    id BIGSERIAL PRIMARY KEY, user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    artifact_id UUID, artifact_name TEXT, action TEXT NOT NULL, detail JSONB NOT NULL DEFAULT '{}'::jsonb,
+    actor_id UUID REFERENCES users(id) ON DELETE SET NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`);
+  await q(`CREATE INDEX IF NOT EXISTS lifecycle_events_time_idx ON lifecycle_events(created_at DESC)`);
+  await q(`CREATE INDEX IF NOT EXISTS lifecycle_events_user_idx ON lifecycle_events(user_id, created_at DESC)`);
+  // One row per email sent, so hourly runs never send the same notice twice.
+  await q(`CREATE TABLE IF NOT EXISTS lifecycle_notices (
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, ref TEXT NOT NULL,
+    sent_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (user_id, kind, ref)
+  )`);
+
   // ── Watermark settings (admin-configurable) ────────────────────────────
   await q(`
     CREATE TABLE IF NOT EXISTS watermark_settings (
@@ -529,4 +560,4 @@ async function transaction(fn) {
 /** Close the pool during graceful shutdown. */
 const close = () => pool.end();
 
-module.exports = { q, init, isReady, setReady, transaction, close };
+module.exports = { q, init, isReady, setReady, transaction, close, pool };

@@ -104,6 +104,7 @@ process.on('unhandledRejection', (err) => console.error('[process] unhandled rej
       await db.init();
       await seedAdmin();
       db.setReady(true);
+      require('./services/lifecycle').start();
       const cleanup = require('./routes/storage').cleanup;
       let cleaning = false;
       const sweep = async () => { if (cleaning) return; cleaning = true; try { await cleanup(); } catch (e) { console.error('[storage cleanup]', e.message); } finally { cleaning = false; } };

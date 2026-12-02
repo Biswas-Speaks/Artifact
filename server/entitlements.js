@@ -48,9 +48,16 @@ function addonBonus(addons = [], now = new Date()) {
 }
 
 function resolveEntitlements(user, subscription, now = new Date(), addons = []) {
+  // A plan that simply ran out keeps working for the grace period. Cancelled,
+  // revoked or refunded plans (status other than 'active') end at once.
+  const graceMs = C.LIFECYCLE.graceDays * 86400000;
+  const subEnd = subscription ? new Date(subscription.current_period_end) : null;
   const subscriptionValid = !!subscription && subscription.status === 'active' &&
-    new Date(subscription.current_period_end) > now;
-  const legacyValid = !subscription && !!user.subscription_expires && new Date(user.subscription_expires) > now;
+    subEnd.getTime() + graceMs > now.getTime();
+  const legacyEnd = user.subscription_expires ? new Date(user.subscription_expires) : null;
+  const legacyValid = !subscription && !!legacyEnd && legacyEnd.getTime() + graceMs > now.getTime();
+  const endsAt = subscriptionValid ? subEnd : legacyValid ? legacyEnd : null;
+  const inGrace = !!endsAt && endsAt <= now;
   const candidate = subscriptionValid ? subscription.plan_id : legacyValid ? user.plan_id : 'free';
   const plan = C.getPlan(candidate);
   const active = plan.id !== 'free' && (subscriptionValid || legacyValid);
@@ -71,6 +78,8 @@ function resolveEntitlements(user, subscription, now = new Date(), addons = []) 
     plan, planId: plan.id, active,
     passwordSharing: active ? plan.passwordSharing : free.passwordSharing,
     expiresAt: active ? (subscription?.current_period_end || user.subscription_expires || null) : null,
+    inGrace: active && inGrace,
+    graceEndsAt: active && inGrace ? new Date(endsAt.getTime() + graceMs).toISOString() : null,
     limits,
     bonus,
   };

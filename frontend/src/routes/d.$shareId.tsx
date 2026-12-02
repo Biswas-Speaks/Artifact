@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
+import { BrandLoader } from "@/components/loading/BrandLoader";
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, Loader2, Maximize, Minus, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -62,7 +63,7 @@ function SharedDiagram() {
       {!embed && <Button asChild variant="outline"><Link to="/">Go to Biswa Artifacts</Link></Button>}
     </div>
   );
-  if (!d) return <div className="flex min-h-screen items-center justify-center"><Loader2 className="animate-spin text-muted-foreground" /></div>;
+  if (!d) return <div className="flex min-h-screen items-center justify-center"><BrandLoader messages={["Loading diagram…", "Almost there…"]} /></div>;
 
   return (
     <div className={`flex flex-col bg-background ${embed ? 'h-[100svh]' : 'h-[100svh]'}`}>

@@ -27,9 +27,27 @@ Decisions (owner approved the plan; unanswered questions use the recommended opt
   - Not done: screenshot pass. Headless Chromium on this host is missing `libatk-1.0` (needs `sudo npx playwright install-deps`).
   - Owner action: in the Razorpay dashboard, enable webhook events payment.captured, payment.failed and refund.processed (see docs/DEPLOYMENT.md).
   - ⚠ The dev `.env` DATABASE_URL points at the **production** Neon database. Never run e2e against it; use a disposable DB.
-- [ ] **Phase 2 — Expiry lifecycle** (next): 5-day grace, reminder emails (7/3/1 days, grace), unpublish day 5, archive day 15, admin recover until day 105, purge, ZIP export, daily job, Admin Archive screen
-- [ ] **Phase 3 — Waiting animations** + animated custom-SVG "not published / offline / archived / not found" pages
-- [ ] **Phase 4 — Profile:** details + profile picture
+- [x] **Phase 2 — Expiry lifecycle** — done 2026-12-02 (branch `phase2-expiry-lifecycle`)
+  - [x] 5-day grace in `entitlements.js` (`inGrace`, `graceEndsAt`): a plan that simply ran out keeps its limits; cancelled/refunded/revoked plans end at once.
+  - [x] `server/services/lifecycle.js` reconciles each account with its limits. Sites above the published limit go offline right away (marked `lifecycle_unpublished_at`; nothing deleted). Artifacts above the limit get an archive date (`users.over_artifacts_since` + 10 days), then move with versions, collaborators and comments into `archived_artifacts`. Purged 90 days later. Order kept: pinned ("keep online") → admin-recovered → most recently edited.
+  - [x] Renewal, add-ons or an admin grant: the same step brings offline sites back online and restores archived artifacts while there is room (runs right after payment, refund, cancel, grant or revoke). A manual unpublish is never undone. If a restored artifact's subdomain was taken meanwhile, it comes back as a draft.
+  - [x] Hourly job (advisory lock, one instance) + reminder emails: plan ending 7/3/1 days, grace started, grace last day, sites offline, archive scheduled, archive in 3 days, archived, purged, add-on ending. `lifecycle_notices` ensures each is sent once; a failed send is retried. Without SMTP they print as `[mail:dev]`.
+  - [x] Every change logged in `lifecycle_events` (actor or automatic).
+  - [x] `GET /api/export/all.zip`: artifacts as full HTML + CSS/JS (and live/ when different), notes, diagrams, file/image manifests; no secrets. Dependency-free ZIP writer (`services/zip.js`). 5 per hour.
+  - [x] UI: banner on every studio page (grace, offline sites, archive date, archived items) with Renew, "Choose what to keep" (pin dialog) and Download. Offline/Pinned badges on cards. Billing shows grace and explains the timeline.
+  - [x] Admin → Archive: search, Recover (never auto-archived again), Delete now, Run lifecycle now, lifecycle log.
+  - [x] Also: publish rate limit is now per account, not per IP (users behind one network no longer block each other).
+  - Evidence: `npm run check` passed (49 unit tests incl. new `test/lifecycle.test.js`, typecheck, build); `npm run test:e2e` **22/22** on a disposable PostgreSQL 16. The new scenario covers grace, offline + kept pin, emails recorded, archive (404 afterwards), ZIP export, renewal restores everything back online, admin recover (exempt), purge, the event log and admin-only access.
+  - Fixed on the way: `KEY_ENCRYPTION_SECRET` in `.env.production` was hex (48 bytes) and the server would have refused to start. Replaced with base64 32 bytes before anything was encrypted.
+- [x] **Phase 3 — Waiting animations + animated status pages** — done 2026-12-02 (same branch, uncommitted)
+  - [x] `server/services/status-pages.js`: six animated inline-SVG pages (not found, not published yet, offline because the plan ended, archived, under review, removed). No scripts (works under strict CSP), light/dark via prefers-color-scheme, phone-first, `prefers-reduced-motion` stops all motion, `noindex`. Owner buttons point to Studio / Billing / Pricing.
+  - [x] `sites.js` picks the right page: unknown → "Nothing here yet"; draft → "not published yet"; `lifecycle_unpublished_at` → "offline, renew to restore"; subdomain in `archived_artifacts` → "archived"; review/removed restyled (texts kept for moderation).
+  - [x] App: `BrandLoader` / `PageLoader` (orbiting brand shapes + rotating status text) replaces blank `return null` screens (admin, AI, diagrams, secrets, settings, notes) and the plain spinners in diagram editor, shared diagram, diagram list and version history. Router `defaultPendingComponent` (after 300 ms) covers code-split page loads.
+  - [x] `TopProgress`: thin gradient bar for route changes and any `/api` request taking more than 250 ms (`lib/activity.ts`; background polls can opt out with `x-biswa-quiet: 1`).
+  - [x] AI generation shows `AiThinking` (sparkle, typing dots, stepping status: reading → planning → writing → polishing). Publish buttons show an animated rocket. 404 page has an animated planet.
+  - Evidence: `npm run check` passed (50 unit tests incl. status-page escaping / no-script / reduced-motion checks, typecheck, build); `npm run test:e2e` **22/22**. The lifecycle scenario asserts the offline, archived and nothing-here pages by content.
+  - Visual preview (private): https://claude.ai/artifact/LRmP5weaKFaNjzQmhdos3G (built from the real server code, since headless Chromium is unavailable on this host).
+- [ ] **Phase 4 — Profile** (next): details + profile picture
 - [ ] **Phase 5 — Pages:** About, Terms, Payment Terms, Contact, Shipping/Delivery; update Refund + Privacy
 - [ ] **Phase 6 — Admin visitor tracker** (IP, geo offline, device, referrer, bots; batched; CSV; creators see totals)
 - [ ] **Phase 7 — Secret Proxy** for HTML/CSS/JS projects + docs + editor info sheet + MCP

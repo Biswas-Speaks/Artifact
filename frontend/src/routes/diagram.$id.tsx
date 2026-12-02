@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
+import { BrandLoader } from "@/components/loading/BrandLoader";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import {
   AlignCenterVertical, AlignHorizontalJustifyCenter, AlignLeft, AlignStartHorizontal, ArrowLeft, Copy, Download, FileJson,
@@ -333,7 +334,7 @@ function DiagramEditor() {
       <Button asChild><Link to="/diagrams"><ArrowLeft size={14} /> Back to diagrams</Link></Button>
     </div>
   );
-  if (!loaded) return <div className="flex min-h-screen items-center justify-center"><Loader2 className="animate-spin text-muted-foreground" /></div>;
+  if (!loaded) return <div className="flex min-h-screen items-center justify-center"><BrandLoader messages={["Opening your diagram…", "Placing shapes…", "Almost there…"]} /></div>;
 
   const q = query.trim().toLowerCase();
   const shapes = CATALOG.shapes.filter(s => !q || s.label.toLowerCase().includes(q));

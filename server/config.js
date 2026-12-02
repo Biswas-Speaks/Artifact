@@ -238,6 +238,19 @@ const ADDON_GRANT_KEYS = Object.freeze(['artifacts', 'published', 'diagrams', 'i
 /** Price of the Plan Extension add-on for a given plan, in paise (¼ of the monthly price). */
 C.extensionPrice = plan => Math.max(100, Math.round(plan.price / 4 / 100) * 100);
 C.DEFAULT_ADDONS = DEFAULT_ADDONS;
+
+// ── Plan expiry lifecycle (days) ─────────────────────────────────────────────
+// Plan ends → GRACE (everything keeps working) → sites above the free limit go
+// offline → ARCHIVE days later extra artifacts are archived → PURGE days after
+// that they are deleted for good. Admin can recover anything archived.
+const num = (v, d) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : d);
+C.LIFECYCLE = Object.freeze({
+  graceDays:    num(E.LIFECYCLE_GRACE_DAYS, 5),
+  archiveDays:  num(E.LIFECYCLE_ARCHIVE_DAYS, 10),
+  purgeDays:    num(E.LIFECYCLE_PURGE_DAYS, 90),
+  intervalMin:  Math.max(5, num(E.LIFECYCLE_INTERVAL_MIN, 60)),
+  enabled:      E.LIFECYCLE_DISABLED !== 'true',
+});
 C.ADDON_GRANT_KEYS = ADDON_GRANT_KEYS;
 
 C.QUOTA_KEYS = QUOTA_KEYS;

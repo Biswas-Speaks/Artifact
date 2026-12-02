@@ -59,7 +59,16 @@ test('paid plans expire consistently and cancellation defeats stale user fields'
   assert.equal(resolveEntitlements({}, { status: 'active', plan_id: 'creator', current_period_end: future }).limits.artifacts, 12);
   const stale = { plan_id: 'creator', subscription_expires: future };
   assert.equal(resolveEntitlements(stale, { status: 'cancelled', plan_id: 'creator', current_period_end: future }).active, false);
-  assert.equal(resolveEntitlements({}, { status: 'active', plan_id: 'creator', current_period_end: past }).planId, 'free');
+  // Ran out yesterday: still working in the 5-day grace period.
+  const grace = resolveEntitlements({}, { status: 'active', plan_id: 'creator', current_period_end: past });
+  assert.equal(grace.planId, 'creator');
+  assert.equal(grace.inGrace, true);
+  assert.ok(new Date(grace.graceEndsAt) > new Date());
+  // Ran out 6 days ago: grace is over.
+  const longAgo = new Date(Date.now() - 6 * 86_400_000).toISOString();
+  assert.equal(resolveEntitlements({}, { status: 'active', plan_id: 'creator', current_period_end: longAgo }).planId, 'free');
+  // Cancelled plans get no grace.
+  assert.equal(resolveEntitlements({}, { status: 'cancelled', plan_id: 'creator', current_period_end: past }).active, false);
 });
 test('watermark force overrides exemption; active plans remove ordinary watermarks', async () => {
   user = { watermark_exempt: true }; watermark.force_all = true;

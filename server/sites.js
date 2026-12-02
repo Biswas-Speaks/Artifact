@@ -38,17 +38,9 @@ const infoPage = (title, body) => `<!doctype html><html lang="en">
 </style>
 </head><body><div class="box">${body}</div></body></html>`;
 
-const pendingPage = (name) => infoPage('Under review',
-  `<div class="icon">🔍</div>
-   <h1>${esc(name)}</h1>
-   <p>This page is currently under review and will be available shortly.</p>`
-);
-
-const suspendedPage = () => infoPage('Page removed',
-  `<div class="icon">🚫</div>
-   <h1>This page has been removed</h1>
-   <p>It was found to violate our content guidelines.</p>`
-);
+const { PAGES } = require('./services/status-pages');
+const pendingPage = (name) => PAGES.review(name);
+const suspendedPage = () => PAGES.removed();
 
 /** Password gate HTML. */
 const gate = (name, err) => `<!doctype html><html lang="en">
@@ -150,10 +142,10 @@ function setArtifactHeaders(res) {
 
 async function serve(req, res) {
   const sub = req.sub;
-  if (!/^[a-z0-9-]{1,40}$/.test(sub)) return res.status(404).send('Not found');
+  if (!/^[a-z0-9-]{1,40}$/.test(sub)) return res.status(404).type('html').send(PAGES.notFound());
 
   const { rows } = await q(
-    `SELECT id, name, live_pages, live_css, live_js, pw_hash, status, review_status
+    `SELECT id, name, live_pages, live_css, live_js, pw_hash, status, review_status, lifecycle_unpublished_at
      FROM   artifacts
      WHERE  subdomain = $1`,
     [sub]
@@ -162,9 +154,10 @@ async function serve(req, res) {
 
   // No published artifact at this subdomain
   if (!a) {
-    return res.status(404).send(infoPage('Not found',
-      `<div class="icon">🔍</div><h1>Not found</h1><p>This site is not published.</p>`
-    ));
+    // Archived after a plan ended, or simply free.
+    const { rows: arch } = await q('SELECT name FROM archived_artifacts WHERE subdomain=$1 LIMIT 1', [sub]);
+    res.set('Cache-Control', 'no-store');
+    return res.status(404).type('html').send(arch[0] ? PAGES.archived(arch[0].name) : PAGES.notFound());
   }
 
   // Pending review
@@ -179,9 +172,8 @@ async function serve(req, res) {
 
   // Not live (unpublished or draft)
   if (a.status !== 'published' || !a.live_pages) {
-    return res.status(404).send(infoPage('Not found',
-      `<div class="icon">🌐</div><h1>Not published</h1><p>This site is not currently available.</p>`
-    ));
+    res.set('Cache-Control', 'no-store');
+    return res.status(404).type('html').send(a.lifecycle_unpublished_at ? PAGES.offline(a.name) : PAGES.notPublished(a.name));
   }
 
   // ── Password gate ─────────────────────────────────────────────────────────

@@ -1,11 +1,13 @@
 import { LibraryAdmin } from '@/components/LibraryAdmin';
+import { PageLoader } from "@/components/loading/BrandLoader";
 import { BillingAdmin } from '@/components/billing/BillingAdmin';
+import { ArchiveAdmin } from '@/components/billing/ArchiveAdmin';
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import {
   Check, CheckCircle2, Clock, ExternalLink, Loader2, Plus, RefreshCw,
   ShieldCheck, ShieldX, Trash2, UserCheck, UserX, X, AlertTriangle,
-  Globe, Users as UsersIcon, Settings, KeyRound, Star, StarOff, CreditCard,
+  Globe, Users as UsersIcon, Settings, KeyRound, Star, StarOff, CreditCard, Archive,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -14,7 +16,7 @@ import { StudioShell } from "@/components/StudioShell";
 
 export const Route = createFileRoute("/admin")({ component: AdminPage });
 
-type AdminTab = "pending" | "reports" | "artifacts" | "users" | "watermark" | "library" | "billing";
+type AdminTab = "pending" | "reports" | "artifacts" | "users" | "watermark" | "library" | "billing" | "archive";
 
 /* ── Types ────────────────────────────────────────────────────────────── */
 interface AdminUser {
@@ -359,11 +361,12 @@ function AdminPage() {
     setReports(prev => prev.map(r => r.id === id ? { ...r, status: "closed" } : r));
   };
 
-  if (loading || !user) return null;
+  if (loading || !user) return <PageLoader />;
   if (!user.is_admin) return null;
 
   const TABS: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
     { id: "billing", label: "Billing", icon: <CreditCard size={14} /> },
+    { id: "archive", label: "Archive", icon: <Archive size={14} /> },
     { id: "library", label: "Library", icon: <Globe size={14} /> },
     { id: "watermark", label: "Watermark", icon: <Settings size={14} /> },
     { id: "pending",   label: `Pending (${pending.length})`,                                          icon: <Clock size={14} /> },
@@ -379,6 +382,7 @@ function AdminPage() {
     <StudioShell view="admin">
       {tab === 'library' && <LibraryAdmin />}
       {tab === 'billing' && <BillingAdmin />}
+      {tab === 'archive' && <ArchiveAdmin />}
       {tab === 'watermark' && <section className="my-4 space-y-3 rounded border p-4">
         <label className="block">Watermark text<input className="ml-3 rounded border bg-background p-2" value={wmText} onChange={e => setWmText(e.target.value)} maxLength={100} /></label>
         <label className="flex gap-2"><input type="checkbox" checked={wmEnabled} onChange={e => setWmEnabled(e.target.checked)} />Enabled</label>

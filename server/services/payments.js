@@ -12,6 +12,7 @@
 const crypto = require('crypto');
 const { q, transaction, isReady } = require('../db');
 const C = require('../config');
+const lifecycle = () => require('./lifecycle'); // lazy: avoids a load cycle
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const DAY = 86400000;
 
@@ -78,7 +79,7 @@ async function activateCaptured(payment, captured, signature = null) {
       captured.amount !== payment.amount || captured.currency !== payment.currency || captured.amount_refunded > 0) {
     throw fail('Payment has not been captured for this order', 402);
   }
-  return transaction(async query => {
+  const result = await transaction(async query => {
     await query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [payment.user_id]);
     const { rows: locked } = await query('SELECT * FROM payments WHERE id=$1 FOR UPDATE', [payment.id]);
     const current = locked[0];
@@ -103,6 +104,9 @@ async function activateCaptured(payment, captured, signature = null) {
         typeof captured.method === 'string' ? captured.method.slice(0, 40) : null, current.id]);
     return result;
   });
+  // New limits: bring offline sites back and restore archived artifacts.
+  lifecycle().reconcileSoon(payment.user_id);
+  return result;
 }
 
 /** A failed attempt is recorded; the order stays payable (Razorpay allows retries). */
@@ -138,6 +142,7 @@ async function recordRefund(paymentEntity, refundEntity) {
         "UPDATE subscriptions SET status='cancelled',updated_at=now() WHERE id=$1 AND status='active' RETURNING id", [payment.subscription_id]);
       if (ended[0]) await query("UPDATE users SET plan_id='free',subscription_expires=NULL WHERE id=$1", [payment.user_id]);
     }
+    lifecycle().reconcileSoon(payment.user_id);
   });
 }
 

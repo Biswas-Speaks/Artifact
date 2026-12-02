@@ -21,6 +21,7 @@ const express  = require('express');
 const { activateCaptured, gatewayGet, validSignature } = require('./services/payments');
 const { q, isReady, transaction } = require('./db');
 const { getEntitlements } = require('./entitlements');
+const { reconcileSoon, reconcileUser } = require('./services/lifecycle');
 const C        = require('./config');
 
 const router = express.Router();
@@ -147,6 +148,8 @@ router.get('/current', wrap(async (req, res) => {
     planId: active ? planId : 'free',
     active: !!active,
     expiresAt,
+    inGrace: entitlement.inGrace,
+    graceEndsAt: entitlement.graceEndsAt,
     watermarkExempt: user.watermark_exempt || false,
     usage: {
       diagrams:  diagRows[0]?.count || 0,
@@ -180,6 +183,8 @@ router.get('/billing', wrap(async (req, res) => {
     plan: { id: ent.planId, name: ent.plan.name, price: ent.plan.price },
     active: ent.active,
     expiresAt: ent.expiresAt,
+    inGrace: ent.inGrace,
+    graceEndsAt: ent.graceEndsAt,
     daysLeft: ent.expiresAt ? Math.max(0, Math.ceil((new Date(ent.expiresAt) - now) / 86400000)) : null,
     limits: ent.limits,
     bonus: ent.bonus,
@@ -309,9 +314,10 @@ router.get('/orders', wrap(async (req, res) => {
 router.post('/cancel', wrap(async (req, res) => {
   await transaction(async query => {
     await query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [req.uid]);
-    await query("UPDATE subscriptions SET status='cancelled' WHERE user_id=$1 AND status='active'", [req.uid]);
+    await query("UPDATE subscriptions SET status='cancelled',updated_at=now() WHERE user_id=$1 AND status='active'", [req.uid]);
     await query("UPDATE users SET plan_id='free',subscription_expires=NULL WHERE id=$1", [req.uid]);
   });
+  reconcileSoon(req.uid);
   res.json({ ok: true });
 }));
 
@@ -351,6 +357,7 @@ router.patch('/admin/:userId/grant', requireAdmin, wrap(async (req, res) => {
       [req.params.userId, plan.id, periodEnd]);
     await query('UPDATE users SET plan_id=$1,subscription_expires=$2 WHERE id=$3', [plan.id, periodEnd, req.params.userId]);
   });
+  await reconcileUser(req.params.userId, { actorId: req.uid });
   res.json({ ok: true, planId: plan.id, expiresAt: periodEnd });
 }));
 
@@ -361,9 +368,10 @@ router.patch('/admin/:userId/revoke', requireAdmin, wrap(async (req, res) => {
   if (!UUID_RE.test(req.params.userId)) return badRequest(res, 'Invalid user id', 404);
   await transaction(async query => {
     await query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [req.params.userId]);
-    await query("UPDATE subscriptions SET status='expired' WHERE user_id=$1 AND status='active'", [req.params.userId]);
+    await query("UPDATE subscriptions SET status='expired',updated_at=now() WHERE user_id=$1 AND status='active'", [req.params.userId]);
     await query("UPDATE users SET plan_id='free',subscription_expires=NULL WHERE id=$1", [req.params.userId]);
   });
+  reconcileSoon(req.params.userId, req.uid);
   res.json({ ok: true });
 }));
 

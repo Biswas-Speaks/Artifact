@@ -1,4 +1,5 @@
 import { ApiTokens } from '@/components/ApiTokens';
+import { PageLoader } from "@/components/loading/BrandLoader";
 import { AiConnections } from '@/components/AiConnections';
 import { UsernameSettings } from '@/components/UsernameSettings';
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
@@ -118,7 +119,7 @@ function SettingsPage() {
     else { setPwMsg({ ok: true, text: "Password changed successfully." }); setCurrentPw(""); setNewPw(""); setConfirmPw(""); }
   };
 
-  if (loading || !user) return null;
+  if (loading || !user) return <PageLoader />;
 
   const planName = sub?.planId ? sub.planId.replace(/_/g, " ") : "free";
   const planNameCap = planName.charAt(0).toUpperCase() + planName.slice(1);
