@@ -1,9 +1,9 @@
 export type ArtifactCategory =
   | "Interactive Websites"
-  | "Documents"
-  | "Presentations"
   | "Code & Experiments"
-  | "Visual Stories";
+  | "Visual Stories"
+  | "Presentations"
+  | "Documents";
 
 export interface Artifact {
   slug: string;
@@ -11,119 +11,44 @@ export interface Artifact {
   category: ArtifactCategory;
   description: string;
   publishedAt: string;
-  hue: number; // used to derive the generated preview artwork
-  span?: boolean; // wide card in the asymmetric grid
+  action: "Play" | "Explore" | "Read";
 }
 
 export const CATEGORIES: Array<"All Creations" | ArtifactCategory> = [
   "All Creations",
   "Interactive Websites",
-  "Documents",
-  "Presentations",
   "Code & Experiments",
   "Visual Stories",
+  "Presentations",
+  "Documents",
 ];
 
-// Sample data — stands in for the published-artifacts API until the backend ships.
+// Showcase artifacts: each one opens a working demo at /a/<slug> (components/gallery/experiences).
 export const ARTIFACTS: Artifact[] = [
-  {
-    slug: "business-review",
-    title: "Quarterly Business Review",
-    category: "Presentations",
-    description: "A five-chapter business review with revenue data, animated charts, regional breakdowns, and a quick knowledge check.",
-    publishedAt: "2026-10-10",
-    hue: 150,
-  },
-  {
-    slug: "smart-campus",
-    title: "Smart Campus Infrastructure",
-    category: "Interactive Websites",
-    description: "Explore a connected campus through system diagrams, sensor data, and an interactive energy-demand model.",
-    publishedAt: "2026-10-10",
-    hue: 200,
-  },
-  {
-    slug: "energy-lab",
-    title: "The Renewable Energy Lab",
-    category: "Interactive Websites",
-    description: "Follow sunlight from generation to storage, then test your understanding in a short interactive lesson.",
-    publishedAt: "2026-10-10",
-    hue: 90,
-  },
-  {
-    slug: "orbital-tides",
-    title: "Orbital Tides",
-    category: "Interactive Websites",
-    description:
-      "A scroll-driven journey through gravitational physics, rendered as a living diagram.",
-    publishedAt: "2026-09-18",
-    hue: 262,
-    span: true,
-  },
-  {
-    slug: "field-notes-on-light",
-    title: "Field Notes on Light",
-    category: "Documents",
-    description:
-      "An editorial essay on optics and perception, typeset like a printed monograph.",
-    publishedAt: "2026-08-30",
-    hue: 40,
-  },
-  {
-    slug: "signal-and-noise",
-    title: "Signal & Noise",
-    category: "Presentations",
-    description:
-      "A cinematic deck on information theory with animated transitions and 3D visuals.",
-    publishedAt: "2026-08-12",
-    hue: 200,
-  },
-  {
-    slug: "particle-garden",
-    title: "Particle Garden",
-    category: "Code & Experiments",
-    description:
-      "Ten thousand particles responding to your cursor. A study in emergent motion.",
-    publishedAt: "2026-07-25",
-    hue: 150,
-  },
-  {
-    slug: "monsoon-archive",
-    title: "Monsoon Archive",
-    category: "Visual Stories",
-    description:
-      "A photographic narrative of the Kolkata rains, told in layered imagery and sound.",
-    publishedAt: "2026-06-14",
-    hue: 215,
-    span: true,
-  },
-  {
-    slug: "typographic-machines",
-    title: "Typographic Machines",
-    category: "Code & Experiments",
-    description:
-      "Generative letterforms built from springs, constraints, and a little chaos.",
-    publishedAt: "2026-05-29",
-    hue: 320,
-  },
-  {
-    slug: "the-quiet-web",
-    title: "The Quiet Web",
-    category: "Documents",
-    description:
-      "A manifesto for slower, more deliberate publishing on the modern internet.",
-    publishedAt: "2026-04-17",
-    hue: 90,
-  },
-  {
-    slug: "chromatic-scales",
-    title: "Chromatic Scales",
-    category: "Interactive Websites",
-    description:
-      "An audible color wheel — drag across hues to hear the harmony they form.",
-    publishedAt: "2026-03-08",
-    hue: 10,
-  },
+  { slug: "city-pulse", title: "City Pulse", category: "Interactive Websites", action: "Explore", publishedAt: "2026-12-02",
+    description: "Explore live weather and air quality across Indian cities." },
+  { slug: "sorting-race", title: "Sorting Race", category: "Code & Experiments", action: "Play", publishedAt: "2026-12-01",
+    description: "Watch sorting algorithms compete in real time." },
+  { slug: "journey-of-an-email", title: "Journey of an Email", category: "Visual Stories", action: "Explore", publishedAt: "2026-11-30",
+    description: "Follow one message from your phone to its inbox." },
+  { slug: "pitch-in-five-slides", title: "Pitch in Five Slides", category: "Presentations", action: "Play", publishedAt: "2026-11-28",
+    description: "A startup story with animated numbers and a quick poll." },
+  { slug: "living-resume", title: "The Living Resume", category: "Documents", action: "Read", publishedAt: "2026-11-27",
+    description: "Filter skills and open project stories." },
+  { slug: "build-your-network", title: "Build Your Network", category: "Interactive Websites", action: "Play", publishedAt: "2026-11-25",
+    description: "Drag routers and cameras, then check your connections." },
+  { slug: "gravity-playground", title: "Gravity Playground", category: "Code & Experiments", action: "Play", publishedAt: "2026-11-23",
+    description: "Add planets and watch their orbits change." },
+  { slug: "smart-city-day", title: "A Day in a Smart City", category: "Visual Stories", action: "Explore", publishedAt: "2026-11-21",
+    description: "Scroll from sunrise to night and see systems respond." },
+  { slug: "control-room", title: "Inside a Control Room", category: "Presentations", action: "Explore", publishedAt: "2026-11-19",
+    description: "See how cameras, alerts and teams work together." },
+  { slug: "ip-address-field-guide", title: "The IP Address Field Guide", category: "Documents", action: "Read", publishedAt: "2026-11-17",
+    description: "Learn subnetting with a built-in calculator." },
+  { slug: "site-survey-command", title: "Site Survey Command", category: "Interactive Websites", action: "Explore", publishedAt: "2026-11-15",
+    description: "Track sample survey sites by route, status and pole type." },
+  { slug: "sound-painter", title: "Sound Painter", category: "Code & Experiments", action: "Play", publishedAt: "2026-11-13",
+    description: "Turn your voice into moving shapes." },
 ];
 
 export function getArtifact(slug: string) {

@@ -10,36 +10,33 @@ export function Gallery({ limit }: { limit?: number }) {
   return (
     <div>
       <div role="tablist" aria-label="Filter artifacts" className="mb-10 flex flex-wrap gap-2">
-        {CATEGORIES.map((c) => (
-          <button
-            key={c}
-            role="tab"
-            aria-selected={active === c}
-            onClick={() => setActive(c)}
-            className={`rounded-full border px-4 py-1.5 text-sm transition-all duration-300 ${
-              active === c
-                ? "border-foreground bg-foreground text-background"
-                : "border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground"
-            }`}
-          >
-            {c}
-          </button>
-        ))}
+        {CATEGORIES.map((c) => {
+          const count = c === "All Creations" ? ARTIFACTS.length : ARTIFACTS.filter((a) => a.category === c).length;
+          return (
+            <button
+              key={c}
+              role="tab"
+              aria-selected={active === c}
+              onClick={() => setActive(c)}
+              className={`rounded-full border px-4 py-1.5 text-sm transition-all duration-300 ${
+                active === c
+                  ? "border-foreground bg-foreground text-background"
+                  : "border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground"
+              }`}
+            >
+              {c} <span className="ml-1 font-mono text-[11px] opacity-60">{count}</span>
+            </button>
+          );
+        })}
       </div>
 
-      {shown.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border py-20 text-center text-muted-foreground">
-          No artifacts in this collection yet.
-        </div>
-      ) : (
-        <div key={active} className="grid animate-fade-up gap-5 md:grid-cols-2 lg:grid-cols-3">
-          {shown.map((a) => (
-            <ArtifactCard key={a.slug} artifact={a} />
-          ))}
-        </div>
-      )}
+      <div key={active} className="grid animate-fade-up gap-5 md:grid-cols-2 lg:grid-cols-3">
+        {shown.map((a) => (
+          <ArtifactCard key={a.slug} artifact={a} />
+        ))}
+      </div>
       <p className="mt-6 font-mono text-[11px] text-muted-foreground">
-        * Sample artifacts shown for demonstration.
+        * Demo artifacts built to show what Biswa can do. Data in them is sample data unless marked live.
       </p>
     </div>
   );

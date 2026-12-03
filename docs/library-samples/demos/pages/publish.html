@@ -1,0 +1,38 @@
+<main class="wrap" data-demo="publish">
+  <a class="back" href="index.html">← All demos</a>
+  <p class="eyebrow">Guide · step by step</p>
+  <h1>Publish your first artifact</h1>
+  <ol class="stepper" aria-label="Steps">
+    <li data-n="1">New artifact</li><li data-n="2">Edit</li><li data-n="3">Preview</li><li data-n="4">Publish</li>
+  </ol>
+  <div class="screen" aria-hidden="true">
+    <div class="screen-bar"><i></i><i></i><i></i></div>
+    <section class="scene" data-caption="<b>1. New artifact.</b> In <b>My artifacts</b>, click <b>New artifact</b>, give it a name and click <b>Create &amp; open editor</b>.">
+      <div class="mock-dialog"><b>New artifact</b><small>Give it a name — you'll start in the code editor.</small>
+        <div class="mock-input"><span class="typed">my-first-site</span></div>
+        <span class="mock-btn">Create &amp; open editor</span></div>
+    </section>
+    <section class="scene" data-caption="<b>2. Edit.</b> Pages are listed under <b>PAGES</b>. Write the page in <code>index.html</code>, styles in <code>style.css</code> and code in <code>script.js</code>. The editor saves as you type.">
+      <div class="editor">
+        <div class="files"><div>PAGES</div><div class="on">index.html</div><div>style.css</div><div>script.js</div></div>
+        <div>
+          <div class="code-line" style="--i:0">&lt;main class="hero"&gt;</div>
+          <div class="code-line" style="--i:1">  &lt;h1&gt;Hello, world&lt;/h1&gt;</div>
+          <div class="code-line" style="--i:2">  &lt;p&gt;My first Biswa site.&lt;/p&gt;</div>
+          <div class="code-line" style="--i:3">&lt;/main&gt;</div>
+        </div>
+      </div>
+    </section>
+    <section class="scene" data-caption="<b>3. Preview.</b> The <b>Live preview</b> shows your page as you edit. Check it before anyone else sees it.">
+      <div class="preview-box"><div><h2>Hello, world</h2><p>My first Biswa site.</p></div></div>
+    </section>
+    <section class="scene" data-caption="<b>4. Publish.</b> Click <b>Publish</b>, type a subdomain, wait for <b>Available</b>, then click <b>Publish</b> in the dialog. Your site is live.">
+      <div class="mock-dialog"><b>Publish artifact</b><small>Subdomain</small>
+        <div class="mock-input"><span class="typed">my-first-site</span><span class="ok">✓ Available</span></div>
+        <span class="mock-btn">Publish</span></div>
+      <p class="live-url">https://my-first-site.biswa.io ✓ live</p>
+    </section>
+  </div>
+  <p class="caption" id="caption" aria-live="polite"></p>
+  <div class="row"><button class="btn" id="prev" type="button">Back</button><button class="btn" id="pause" type="button">Pause</button><button class="btn" id="next" type="button">Next</button></div>
+</main>

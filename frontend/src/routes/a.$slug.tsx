@@ -58,7 +58,7 @@ function ArtifactPage() {
         <ArtifactExperience artifact={artifact} />
       </div>
       <p className="mt-4 font-mono text-[11px] text-muted-foreground">
-        * Sample artifact for demonstration.
+        * Demo artifact built with Biswa. Sample data unless it says live.
       </p>
     </article>
   );

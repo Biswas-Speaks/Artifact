@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Gallery } from "@/components/Gallery";
+import { StreamLine } from "@/components/StreamLine";
 import { SectionHeading } from "@/components/SectionHeading";
 import { ProductHero } from "@/components/home/ProductHero";
 import { AiSection, DeveloperBand, FeatureSections, PricingTeaser } from "@/components/home/HomeSections";
@@ -153,8 +154,14 @@ function Index() {
       <FeatureSections />
       <AiSection />
       <section id="creations" className="mx-auto max-w-6xl scroll-mt-24 px-6 pb-20 pt-4">
-        <SectionHeading eyebrow="CREATIONS" title="Made to be experienced." subtitle="A few things people build with Biswa." />
+        <SectionHeading eyebrow="CREATIONS" title="Every artifact, one gallery." subtitle="A few things people build with Biswa." />
+        <StreamLine className="-mt-4 mb-12" />
         <Gallery limit={6} />
+        <div className="mt-8 flex justify-center">
+          <Link to="/explore" className="inline-flex items-center gap-1.5 rounded-full border border-border px-5 py-2.5 text-sm font-medium transition-colors hover:border-foreground hover:bg-foreground hover:text-background">
+            See all 12 artifacts <ArrowRight size={14} />
+          </Link>
+        </div>
       </section>
       <LibraryPreview />
       <PricingTeaser />

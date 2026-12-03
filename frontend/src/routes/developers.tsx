@@ -6,7 +6,7 @@ import { ClaudeMark, OpenAIMark } from '@/components/svg/brand-marks';
 
 export const Route = createFileRoute('/developers')({ component: Developers });
 
-type Tool = { name: string; method: string; path: string; scope: string; description: string; readOnly: boolean; destructive: boolean;
+type Tool = { name: string; method: string; path: string; scope: string | null; description: string; readOnly: boolean; destructive: boolean;
   inputSchema: { properties: Record<string, { type?: string; description?: string }>; required: string[] } };
 type Catalogue = { siteUrl: string; mcpUrl: string; openapiUrl: string; scopes: Record<string, string>; tools: Tool[]; instructions: string;
   oauth: { metadata: string; authorize: string; token: string; register: string } };
@@ -63,7 +63,8 @@ function Developers() {
   }, []);
   const groups = useMemo(() => {
     const g: Record<string, Tool[]> = {};
-    for (const t of cat?.tools ?? []) (g[t.scope.split(':')[0]] ||= []).push(t);
+    // Tools without a scope (e.g. get_help) are available to every connection.
+    for (const t of cat?.tools ?? []) (g[t.scope ? t.scope.split(':')[0] : 'public'] ||= []).push(t);
     return g;
   }, [cat]);
   const mcp = cat?.mcpUrl ?? 'https://YOUR-DOMAIN/mcp';
@@ -165,7 +166,7 @@ register:  ${cat?.oauth.register ?? ''}`}</Code>
                     </summary>
                     <div className="space-y-2 border-t border-border p-3 text-xs">
                       <p>{t.description}</p>
-                      <p>Scope: <code className="text-foreground">{t.scope}</code></p>
+                      <p>Scope: <code className="text-foreground">{t.scope ?? 'none (available to every connection)'}</code></p>
                       {Object.keys(t.inputSchema.properties).length > 0 && (
                         <ul className="space-y-1">
                           {Object.entries(t.inputSchema.properties).map(([k, v]) => (

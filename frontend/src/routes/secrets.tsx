@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { SecretsGuide } from "@/components/secrets/SecretsGuide";
 import { PageLoader } from "@/components/loading/BrandLoader";
 import { EmptyState } from '@/components/svg';
 import { useEffect, useState } from "react";
@@ -431,6 +432,8 @@ function SecretsPage() {
           )
         )}
       </div>
+
+      <SecretsGuide />
     </StudioShell>
   );
 }

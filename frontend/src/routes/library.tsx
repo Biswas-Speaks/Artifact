@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { ArrowUpRight, Clock, PlayCircle, Search, X } from "lucide-react";
 import { LibraryArt, LIBRARY_CATEGORIES } from "@/components/svg/LibraryArt";
 import { EmptyState } from "@/components/svg";
+import { IdeasExplorer } from "@/components/ideas/IdeasExplorer";
 
 export const Route = createFileRoute("/library")({ component: LibraryPage });
 
@@ -88,7 +89,10 @@ function LibraryPage() {
         <p className="mt-4 text-lg text-muted-foreground">Guides, step-by-step tutorials and working demos for everything you can make with Biswa.</p>
       </header>
 
-      <div className="mt-10 flex flex-col gap-4 md:flex-row md:items-center">
+      {!debounced && !search.tag && <IdeasExplorer />}
+
+      <h2 id="guides" className="mt-20 scroll-mt-24 font-display text-2xl font-semibold md:text-3xl">Guides &amp; tutorials</h2>
+      <div className="mt-6 flex flex-col gap-4 md:flex-row md:items-center">
         <label className="relative flex-1 md:max-w-sm">
           <span className="sr-only">Search the library</span>
           <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />

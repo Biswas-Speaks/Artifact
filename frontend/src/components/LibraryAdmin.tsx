@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { request, errorMessage } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { renderMarkdown } from '@shared/markdown.mjs';
+import { LibraryImport } from '@/components/LibraryImport';
 type Post = { id?: string; title: string; slug: string; excerpt: string; banner_url: string; html_content: string; tags: string[]; published: boolean;
   category: string; content_format: 'markdown' | 'html'; demo_url: string };
 const empty: Post = { title: '', slug: '', excerpt: '', banner_url: '', html_content: '', tags: [], published: false, category: 'guide', content_format: 'markdown', demo_url: '' };
@@ -13,11 +14,17 @@ export function LibraryAdmin() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [offset, setOffset] = useState(0);
+  const [importing, setImporting] = useState(false);
   const load = useCallback(async () => { const data = await request<{ posts: Post[] }>(`/api/admin/library?offset=${offset}`); setPosts(data.posts); }, [offset]);
   useEffect(() => { void load().catch(e => setError(errorMessage(e))); }, [load]);
   const run = async (fn: () => Promise<void>) => { setBusy(true); setError(''); try { await fn(); await load(); } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); } };
   return <section className="mt-6 space-y-4">
-    <Button onClick={() => setDraft({ ...empty })}>New library post</Button>
+    <div className="flex flex-wrap gap-2">
+      <Button onClick={() => { setImporting(false); setDraft({ ...empty }); }}>New library post</Button>
+      <Button variant="outline" onClick={() => { setDraft(null); setImporting(true); }}>Paste JSON from AI</Button>
+    </div>
+    {importing && <LibraryImport onClose={() => setImporting(false)} onSaved={() => void load().catch(e => setError(errorMessage(e)))}
+      onOpen={p => { setDraft({ ...empty, ...p }); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />}
     {error && <p role="alert" className="text-destructive">{error}</p>}
     {draft && <form className="space-y-3 rounded-xl border p-4" onSubmit={e => { e.preventDefault(); void run(async () => {
       const body = { ...draft, tags: draft.tags.map(t => t.trim()).filter(Boolean), demo_url: draft.demo_url || null, banner_url: draft.banner_url || null };
